@@ -25,7 +25,7 @@ from core import nthu_api, places
 from core.storage import load_json, load_user_json, save_user_json
 from core.icons import has, icon, label
 from core.nav import scroll_to
-from core.ui import badge, esc, hero, html
+from core.ui import badge, esc, fab_css, hero, html
 from features.base import Feature
 
 DATA_FILE = "restaurants.json"  # 離線備份（API 與暫存都沒有資料時才用）
@@ -93,13 +93,7 @@ _CSS = """
 .st-key-food_spin_btn button p::before{content:"";display:inline-block;width:1.1em;height:1.1em;
   margin-right:6px;vertical-align:-.18em;background:currentColor;-webkit-mask:url(app/static/icons/dice.png) center/contain no-repeat;
   mask:url(app/static/icons/dice.png) center/contain no-repeat}
-.st-key-my_food_cta{background:linear-gradient(135deg,rgba(108,99,255,.16),rgba(179,157,255,.08)),var(--card-bg);
-  border-color:var(--acc-line)!important;height:100%%;justify-content:center}
-/* 和左邊「今天吃什麼？」方框一樣高（欄位本身已等高，撐滿外層包裝即可） */
-[data-testid="stLayoutWrapper"]:has(> .st-key-my_food_cta){height:100%%}
-.cta-h{font-weight:800;font-size:1.05rem;display:flex;align-items:center;gap:6px;color:var(--acc-text)}
-.cta-h .ico{width:1.2em;height:1.2em}
-.cta-s{font-size:.82rem;opacity:.75;margin:2px 0 4px}
+.st-key-food_roulette summary p{font-weight:700}
 .my-row{font-weight:700;line-height:1.3}.my-row small{display:block;font-weight:400;opacity:.6;font-size:.75rem}
 .spin-result .card{border:1.5px solid var(--acc-line);background:linear-gradient(135deg,rgba(108,99,255,.10),rgba(179,157,255,.06)),var(--solid)}
 </style>
@@ -543,15 +537,13 @@ def _open_dialog(mine: list[dict]) -> None:
     st.dialog(t("新增我的校外餐廳", "Add my own off-campus places"), width="large")(_my_places_dialog)(mine)
 
 
-def _add_box(mine: list[dict]) -> None:
-    """轉盤右邊的醒目入口：按了跳出新增視窗。"""
-    with st.container(border=True, key="my_food_cta"):
-        html(f'<div class="cta-h">{icon("food") or "🍜"} {t("想吃校外的？", "Eating off campus?")}</div>'
-             f'<div class="cta-s">{t("貼上 Google 地圖連結，加入你自己的餐廳", "Paste a Google Maps link to add your own places")}</div>')
-        if st.button(label("add", t("新增餐廳", "Add a place")), type="primary", key="mf_open", use_container_width=True):
-            _open_dialog(mine)
-        if mine:
-            st.caption(t(f"已加入 {len(mine)} 間，按上面的按鈕可管理", f"{len(mine)} added; use the button above to manage them"))
+def _add_fab(mine: list[dict]) -> None:
+    """右下角浮動按鈕：按了跳出新增 / 管理我的校外餐廳視窗。樣式在 render() 的 fab_css。"""
+    tip = t("新增 / 管理我的校外餐廳", "Add or manage my off-campus places")
+    if mine:
+        tip += t(f"（已加入 {len(mine)} 間）", f" ({len(mine)} added)")
+    if st.button(t("新增餐廳", "Add a place") if has("add") else "➕", key="food_add_fab", help=tip):
+        _open_dialog(mine)
 
 
 # ---------- 轉盤 ----------
@@ -588,14 +580,18 @@ def reel_html(spin: dict, animate: bool) -> str:
 
 def _roulette(rests: list[dict], stats: dict[str, dict], buildings: list[str]) -> None:
     ss = st.session_state
-    with st.container(border=True):
-        html(f'<div style="font-weight:700">{icon("dice")} {t("今天吃什麼？", "What should I eat?")}'
-             f'<span class="muted">　{t("讓轉盤幫你決定", "Let the wheel decide")}</span></div>')
-        c1, c2 = st.columns([3, 2], vertical_alignment="bottom")
-        picked = c1.multiselect(t("抽選範圍", "Areas"), buildings, default=buildings, key="food_areas",
-                                placeholder=t("全部區域", "All areas"))
-        only_open = c2.toggle(t("只抽現在營業中的", "Only places open now"), value=True, key="food_only_open")
+    # 預設收起來，要用時再展開；抽選範圍也收在小視窗裡（內容一直存在，關起來設定不會不見）
+    with st.expander(label("dice", t("今天吃什麼？讓轉盤幫你決定", "What should I eat? Let the wheel decide")),
+                     key="food_roulette"):
+        c1, c2 = st.columns([1, 2.4], vertical_alignment="center")
+        with c1.popover(t("抽選範圍", "Pick from"), icon=":material/tune:", key="food_range"):
+            picked = st.multiselect(t("區域", "Areas"), buildings, default=buildings, key="food_areas",
+                                    placeholder=t("全部區域", "All areas"))
+            only_open = st.toggle(t("只抽現在營業中的", "Only places open now"), value=True, key="food_only_open")
         areas = set(picked or buildings)
+        scope = (t("全部區域", "All areas") if areas == set(buildings)
+                 else "、".join(b for b in buildings if b in areas))
+        c2.caption(scope + "　·　" + (t("只抽營業中", "open now only") if only_open else t("不限營業時間", "any time")))
         cands = [r for r in rests if r["is_food"] and r["building"] in areas
                  and (not only_open or stats[r["id"]]["is_open"])]
         st.button(("" if has("dice") else "🎲 ") + t(f"隨機選一間（{len(cands)} 間候選）", f"Pick one ({len(cands)} candidates)"),
@@ -617,7 +613,9 @@ def _roulette(rests: list[dict], stats: dict[str, dict], buildings: list[str]) -
 
 # ---------- 頁面 ----------
 def render() -> None:
-    html(_CSS)
+    # _CSS 用 % 格式化過，fab_css 的內容（含 50% 等）另外接上去
+    # level=1：往上抬一格，避開 Streamlit Cloud 右下角的「Manage app」/ 託管標誌
+    html(_CSS.replace("</style>", fab_css("food_add_fab", "add", level=1) + "</style>"))
     hero(t("校園餐廳", "Restaurants"), t("營業時間一覽　·　選擇困難就交給轉盤", "Opening hours　·　Can't decide? Spin the wheel"), "food")
     if "food_flash" in st.session_state:
         st.toast(st.session_state.pop("food_flash"), icon=":material/check_box:")
@@ -639,12 +637,9 @@ def render() -> None:
     elif st.session_state.get("food_q"):
         st.session_state.food_q = ""  # 清掉搜尋字，避免那間店被篩掉
 
-    left, right = st.columns([3, 1.1])
-    with right:
-        _add_box(mine)
+    _add_fab(mine)
     if rests:
-        with left:
-            _roulette(rests, stats, buildings)
+        _roulette(rests, stats, buildings)
 
         n_open = sum(stats[r["id"]]["is_open"] for r in rests if r["is_food"])
         n_food = sum(r["is_food"] for r in rests)

@@ -552,22 +552,23 @@ def grid_html(data: dict) -> tuple[str, list[dict]]:
         rooms = list(dict.fromkeys(s["room"] for s in b["slots"] if s.get("room")))
         lines = [f"<b>{esc(c['name'])}</b>"]
         if rooms:
-            lines.append(icon("pin") + esc(" / ".join(rooms)))
+            lines.append(f'<span class="tt-r">{icon("pin")}{esc(" / ".join(rooms))}</span>')
         if c.get("teacher"):
-            lines.append(esc(c["teacher"]))
+            lines.append(f'<span class="tt-t">{esc(c["teacher"])}</span>')  # 手機上隱藏（版面太窄）
         if exams.get(b["course_id"]):  # 連結到這門課的下一個考試 / 作業
             e = exams[b["course_id"]][0]
             kind = t("作業", "Homework") if e.get("kind") == "homework" else t("考試", "Exam")
-            lines.append(f'<span style="color:#E5486F;font-weight:600">{icon("edit") or "📝"} {kind} {e["datetime"][5:10].replace("-", "/")}</span>')
+            lines.append(f'<span class="tt-x">{icon("edit") or "📝"}<span class="tt-k"> {kind}</span> '
+                         f'{e["datetime"][5:10].replace("-", "/")}</span>')
         w = 100 / b["lanes"]
         cells.append(
             f'<div class="tt-c" style="grid-row:{b["i0"] + 2} / span {b["i1"] - b["i0"] + 1};'
             f'grid-column:{col[b["day"]]};width:{w:.2f}%;margin-left:{b["lane"] * w:.2f}%;'
             f'background:{_tint(color)};border-left:4px solid {color};animation-delay:{min(n, 12) * 0.04:.2f}s"'
-            f' title="{esc(c["name"])}　{esc(c.get("note", ""))}">{"<br>".join(lines)}</div>')
+            f' title="{esc(c["name"])}　{esc(c.get("note", ""))}">{"".join(lines)}</div>')  # 每行 display:block
 
-    grid_style = (f"grid-template-columns:62px repeat({len(days)},minmax(96px,1fr));"
-                  f"grid-template-rows:auto repeat({len(PERIODS)},minmax(46px,auto))")
+    # 欄寬寫在 core/ui.py（手機版會改窄），這裡只給天數
+    grid_style = f"--tt-days:{len(days)};grid-template-rows:auto repeat({len(PERIODS)},minmax(46px,auto))"
     return f'<div class="tt-wrap"><div class="ttg" style="{grid_style}">{"".join(cells)}</div></div>', orphans
 
 

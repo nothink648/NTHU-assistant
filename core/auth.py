@@ -152,6 +152,11 @@ def username(uid: str | None) -> str:
     return _load()["users"].get(uid or "", {}).get("username", "")
 
 
+def usernames() -> dict[str, str]:
+    """所有帳號的 {uid: 名稱}（團體目標的成員列表一次查完，不用每個人讀一次檔）。"""
+    return {uid: u.get("username", "") for uid, u in _load()["users"].items()}
+
+
 # ---------- 保持登入 ----------
 def _issue_token(uid: str) -> str:
     token = secrets.token_urlsafe(24)

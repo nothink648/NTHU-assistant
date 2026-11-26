@@ -5,6 +5,7 @@ import streamlit as st
 
 from config import app_title
 from core import auth
+from core.avatar import TYPES as AVATAR_TYPES, avatar_html, has_avatar, remove_avatar, save_avatar
 from core.i18n import lang_select, t
 from core.icons import has, icon, label
 from core.ui import esc, html
@@ -22,13 +23,13 @@ _CSS = """<style>
 .login-perks span{font-size:.78rem;font-weight:600;padding:3px 10px;border-radius:999px;background:var(--acc-soft);color:var(--acc-text)}
 .user-chip{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:14px;background:var(--card-bg);
   border:1px solid var(--line);margin:4px 0 8px;animation:fadeUp .4s var(--ease) both}
-.user-chip .av{flex:none;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font-weight:800;color:#fff;
-  background:linear-gradient(135deg,#6C63FF,#B39DFF)}
 .user-chip .nm{font-weight:700;line-height:1.2}
 .user-chip .sm{font-size:.75rem;opacity:.6}
 .acct-h{display:flex;align-items:center;gap:6px;font-weight:700;font-size:.9rem;margin:10px 0 2px;color:var(--acc-text)}
 .acct-h:first-child{margin-top:0}
 .acct-h .ico{width:1.05em;height:1.05em}
+.acct-av{display:flex;align-items:center;gap:12px;margin:4px 0 8px}
+.acct-av .muted{font-size:.78rem}
 </style>"""
 
 
@@ -78,10 +79,10 @@ def render_login() -> None:
 
 
 def render_account(uid: str) -> None:
-    """側邊欄：目前使用者 + 帳號設定（介面語言、帳號名稱、密碼）+ 登出。"""
+    """側邊欄：目前使用者 + 帳號設定（介面語言、帳號名稱、頭像、密碼）+ 登出。"""
     name = auth.username(uid)
     with st.sidebar:
-        html(_CSS + f'<div class="user-chip"><div class="av">{name[:1].upper()}</div>'
+        html(_CSS + f'<div class="user-chip">{avatar_html(uid, name, 36)}'
              f'<div><div class="nm">{esc(name)}</div><div class="sm">{t("已登入", "Signed in")}</div></div></div>')
         acct = t("帳號設定", "Account settings")
         # 有 key 時，切換語言（標題文字改變）後展開狀態仍會保留；舊版 Streamlit 不支援 key 就略過
@@ -103,7 +104,7 @@ def render_account(uid: str) -> None:
 
 
 def _account_settings(uid: str, name: str) -> None:
-    """帳號設定的內容：介面語言、帳號名稱、密碼。"""
+    """帳號設定的內容：介面語言、帳號名稱、頭像、密碼。"""
     html(f'<div class="acct-h">{icon("web") or "🌐"} {t("介面語言", "Language")}</div>')
     lang_select("acct_lang")
 
@@ -129,6 +130,8 @@ def _account_settings(uid: str, name: str) -> None:
                     st.rerun()  # 讓上方的名稱、首頁問候語立刻換成新名字
                 st.error(msg)
 
+    _avatar_settings(uid, name, editing)
+
     html(f'<div class="acct-h">{icon("key") or "🔑"} {t("密碼", "Password")}</div>')
     if editing != "pw":
         st.button(label("edit", t("修改密碼", "Change password")), key="acct_edit_pw",
@@ -147,6 +150,39 @@ def _account_settings(uid: str, name: str) -> None:
                     ss.acct_flash, ss.acct_edit = msg, None
                     st.rerun()
                 st.error(msg)
+
+
+def _avatar_settings(uid: str, name: str, editing: str | None) -> None:
+    """頭像：預覽 + 上傳新圖 / 移除。"""
+    ss = st.session_state
+    html(f'<div class="acct-h">{icon("person") or "👤"} {t("頭像", "Profile picture")}</div>')
+    if editing != "avatar":
+        html(f'<div class="acct-av">{avatar_html(uid, name, 48)}<span class="muted">'
+             f'{t("團體目標的成員列表也會顯示", "Also shown to your group members")}</span></div>')
+        st.button(label("edit", t("更換頭像", "Change picture")), key="acct_edit_avatar",
+                  on_click=_set_edit, args=("avatar",), use_container_width=True)
+        return
+    up_label = t("選擇圖片（PNG / JPG，5 MB 以內）", "Choose an image (PNG / JPG, up to 5 MB)")
+    try:  # 上傳框顯示的大小限制改成 5 MB（舊版 Streamlit 沒有這個參數）
+        up = st.file_uploader(up_label, type=AVATAR_TYPES, key="acct_avatar_up", max_upload_size=5)
+    except TypeError:
+        up = st.file_uploader(up_label, type=AVATAR_TYPES, key="acct_avatar_up")
+    if up is not None:
+        st.image(up, width=96)
+    c1, c2 = st.columns(2)
+    if c1.button(t("儲存", "Save"), type="primary", key="acct_avatar_save", disabled=up is None,
+                 use_container_width=True):
+        ok, msg = save_avatar(uid, up.getvalue())
+        if ok:
+            ss.acct_flash, ss.acct_edit = msg, None
+            st.rerun()
+        st.error(msg)
+    c2.button(t("取消", "Cancel"), key="acct_avatar_cancel", on_click=_set_edit, args=(None,),
+              use_container_width=True)
+    if has_avatar(uid) and st.button(label("trash", t("移除頭像", "Remove picture")), key="acct_avatar_rm",
+                                     use_container_width=True):
+        ss.acct_flash, ss.acct_edit = remove_avatar(uid)[1], None
+        st.rerun()
 
 
 def _set_edit(which: str | None) -> None:

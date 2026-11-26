@@ -8,6 +8,7 @@ from core.login import render_account, render_login
 from core import icons, nav as page_nav
 from core.ui import inject_css
 from features import FEATURES
+from features.groups import notify as notify_groups
 
 st.set_page_config(page_title=app_title(), page_icon=icons.path("cap") or APP_ICON, layout="wide")
 inject_css(icons.css([f.ico for f in FEATURES]))
@@ -35,4 +36,5 @@ if current:  # 目前所在頁面：icon 與底色用主題色（舊版 Streamli
                 f"{{background:var(--acc)!important;opacity:1!important}}</style>", unsafe_allow_html=True)
 st.sidebar.markdown(f'<div class="side-brand">{icons.icon("cap")}{app_title()}</div>', unsafe_allow_html=True)
 render_account(uid)
+notify_groups(uid)  # 有隊友在團體目標裡提醒你：開 App 時跳一次通知
 nav.run()

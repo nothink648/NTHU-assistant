@@ -49,7 +49,7 @@ ICONS = {  # 名稱 -> 用途
     "sport": "體育場館",
     "warning": "警告 / 注意事項", "check-square": "成功", "party": "完成 / 歡迎", "save": "儲存", "trash": "刪除",
     "file": "檔案（考古題）", "link": "連結", "edit": "編輯 / 作業 / 待填", "night-sleeping": "收班 / 無班次",
-    "night": "打烊 / 夜間", "info": "說明",
+    "night": "打烊 / 夜間", "info": "說明", "goal": "團體目標",
 }
 FALLBACK = {  # 圖檔不存在時改用的 emoji
     "home": "🏠", "calendar": "📆", "alarm": "📅", "food": "🍱", "bus": "🚌", "map": "🗺️", "clock": "🕘",
@@ -59,7 +59,7 @@ FALLBACK = {  # 圖檔不存在時改用的 emoji
     "time-list": "📋", "arrow-up": "⬆️", "mail-box": "📭", "web": "🌐", "telephone": "☎️", "phone": "📞",
     "fax": "📠", "mail": "✉️", "contact-book": "📇", "sport": "🏀",
     "warning": "⚠️", "check-square": "✅", "party": "🎉", "save": "💾", "trash": "🗑️", "file": "📄", "link": "🔗",
-    "edit": "✏️", "night-sleeping": "🛌", "night": "🌙", "info": "ℹ️",
+    "edit": "✏️", "night-sleeping": "🛌", "night": "🌙", "info": "ℹ️", "goal": "🎯",
 }
 ARROWS = {0: "⬆️", 90: "➡️", 180: "⬇️", 270: "⬅️"}  # arrow-up 旋轉角度 -> 沒有圖時的 emoji
 
@@ -166,7 +166,11 @@ def css(nav_icons: list[str]) -> str:
                       ("[class*='st-key-acct_edit_'] button p", "edit"),  # 帳號設定「修改帳號名稱 / 密碼」
                       (".st-key-mf_add button p", "add"),                    # 餐廳「加入我的餐廳」
                       ("[class*='st-key-mf_ref_'] button p", "refresh"),     # 我的餐廳「更新」
-                      (".st-key-mf_open button p", "add")):                   # 轉盤旁「新增餐廳」
+                      (".st-key-food_roulette summary p", "dice"),            # 餐廳「今天吃什麼？」轉盤
+                      (".st-key-acct_avatar_rm button p", "trash"),          # 帳號設定「移除頭像」
+                      ("[class*='st-key-grp_del_'] button p", "trash"),      # 團體目標：刪除小目標
+                      ("[class*='st-key-grp_nudge_'] button p", "alarm"),    # 團體目標：提醒隊友
+                      (".st-key-grp_panel_btn button p", "person")):         # 團體目標：右側「組員」面板按鈕
         rules.append(before_css(sel, name))
     rules.append("[class*='st-key-del_slot_'] button p::before{margin-right:0}")  # 只有圖示的刪除鈕
     if has("web"):  # 登入頁右上角的語言選單：前面畫地球

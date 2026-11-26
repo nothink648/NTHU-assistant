@@ -223,7 +223,8 @@ iframe[title="st.iframe"],[data-testid="stIFrame"]{border-radius:16px;border:1px
 
 /* ---------- 課表 ---------- */
 .tt-wrap{overflow-x:auto;padding-bottom:6px;margin-top:6px}
-.ttg{display:grid;gap:4px;min-width:560px;background:var(--solid);border-radius:12px}
+.ttg{display:grid;gap:4px;min-width:560px;background:var(--solid);border-radius:12px;
+  grid-template-columns:62px repeat(var(--tt-days,5),minmax(96px,1fr))}
 .ttg>div{box-sizing:border-box;border-radius:10px}
 .tt-h{background:var(--acc-soft);padding:8px 4px;text-align:center;font-weight:700;font-size:.9rem}
 .tt-h.today{background:var(--acc);color:#fff}
@@ -234,6 +235,23 @@ iframe[title="st.iframe"],[data-testid="stIFrame"]{border-radius:16px;border:1px
   animation:popIn .4s var(--ease) both;transition:transform .2s var(--ease),box-shadow .2s;cursor:default}
 .ttg>.tt-c:hover{transform:scale(1.03);box-shadow:0 6px 16px rgba(0,0,0,.12);z-index:2}
 .tt-c b{font-size:.86rem}
+.ttg>.tt-c>*{display:block}
+.tt-x{color:#E5486F;font-weight:600}
+
+/* 手機：整張課表塞進螢幕寬度，不用左右滑。節次欄縮窄，課程方塊縮小字、隱藏老師與「考試 / 作業」字樣 */
+@media (max-width:640px){
+  .ttg{min-width:0;gap:2px;grid-template-columns:32px repeat(var(--tt-days,5),minmax(0,1fr))}
+  .ttg>div{border-radius:6px}
+  .tt-h{padding:5px 0;font-size:.72rem}
+  .tt-p{padding:2px 0;font-size:.72rem}
+  .tt-p small{font-size:.5rem;letter-spacing:-.02em}
+  .ttg>.tt-c{padding:3px 3px 3px 4px;font-size:.6rem;line-height:1.25;border-left-width:3px!important;
+    overflow-wrap:anywhere;word-break:break-word}
+  .ttg>.tt-c:hover{transform:none}
+  .tt-c b{font-size:.66rem;line-height:1.2}
+  .tt-c .tt-t,.tt-c .tt-k{display:none}
+  .tt-c .ico{width:.9em;height:.9em}
+}
 
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
@@ -251,6 +269,31 @@ def inject_css(extra: str = "") -> None:
 
 def html(markup: str) -> None:
     st.markdown(markup, unsafe_allow_html=True)
+
+
+def fab_css(key: str, ico: str, level: int = 0) -> str:
+    """右下角浮動圓形按鈕（st.button(key=key)）的 CSS。level 0 在最下面，1 疊在它上方，以此類推。
+
+    按鈕文字藏起來只留 icon（螢幕報讀器仍讀得到）；有彈出視窗或 ⋮ 選單時隱藏；
+    手機上縮小、側邊欄展開時也隱藏，避免擋住內容。
+    """
+    k = f".st-key-{key}"
+    css = (f"{k}{{position:fixed!important;right:22px;bottom:calc({22 + level * 64}px + env(safe-area-inset-bottom));"
+           f"z-index:999;width:auto!important}}"
+           f"{k} button{{width:52px;height:52px;min-height:0;padding:0;border-radius:50%;border:none;"
+           "background:linear-gradient(135deg,#6C63FF,#8B7DFF);color:#fff;box-shadow:0 8px 22px rgba(108,99,255,.38);"
+           "transition:transform .2s ease,box-shadow .2s ease}"
+           f"{k} button:hover{{transform:translateY(-2px);box-shadow:0 12px 26px rgba(108,99,255,.48);color:#fff}}"
+           f"{k} button:active{{transform:scale(.94)}}")
+    if icons.has(ico):
+        css += (f"{k} button p{{font-size:0;line-height:0}}" + icons.before_css(f"{k} button p", ico, size="24px")
+                + f"{k} button p::before{{margin-right:0}}")
+    css += (f"body:has([role='dialog']) {k},body:has([data-testid='stPopoverBody']) {k}{{display:none}}"
+            f"@media (max-width:640px){{{k}{{right:14px;bottom:calc({14 + level * 52}px + env(safe-area-inset-bottom))}}"
+            f"{k} button{{width:42px;height:42px;opacity:.92}}"
+            f"{k} button p::before{{width:19px!important;height:19px!important}}"
+            f"body:has([data-testid='stSidebar'][aria-expanded='true']) {k}{{display:none}}}}")
+    return css
 
 
 def hero(title: str, subtitle: str = "", icon: str = "") -> None:

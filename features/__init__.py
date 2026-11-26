@@ -1,11 +1,12 @@
 """功能註冊表：新增功能時，在這裡 import 並加進 FEATURES 就會自動出現在側邊欄。"""
-from features import (announcements, bus_schedule, campus_map, exam_reminder, home, library, restaurants,
+from features import (announcements, bus_schedule, campus_map, exam_reminder, groups, home, library, restaurants,
                       school_calendar, sports, timetable)
 
 FEATURES = [
     home.FEATURE,
     timetable.FEATURE,
     exam_reminder.FEATURE,
+    groups.FEATURE,
     school_calendar.FEATURE,
     announcements.FEATURE,
     library.FEATURE,
