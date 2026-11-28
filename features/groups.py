@@ -19,7 +19,7 @@ import streamlit as st
 
 from config import now_tw, today_tw
 from core import auth
-from core.avatar import avatar_html
+from core.avatar import GRADIENTS, avatar_html, user_colors
 from core.i18n import fmt_day, t
 from core.icons import has, icon, label
 from core.storage import load_json, save_json
@@ -38,11 +38,61 @@ NUDGE_GAP = timedelta(hours=1)
 DONE, TODO, LATE = "#2E9E6A", "#6C63FF", "#E5486F"
 
 _CSS = """<style>
-.grp-goal{font-size:.95rem;margin:2px 0 10px;line-height:1.5;white-space:pre-wrap}
-.grp-meta{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+/* 最上方的漸層大卡：團體名稱、目標、進度圈、統計 */
+.grp-hero{position:relative;overflow:hidden;color:#fff;border-radius:22px;padding:18px 20px 16px;margin:0 0 16px;
+  background:linear-gradient(135deg,#6C63FF 0%,#A24FE0 52%,#FF6F91 100%);box-shadow:0 14px 34px rgba(124,84,230,.35);
+  animation:grpIn .45s var(--ease) both}
+.grp-hero::before,.grp-hero::after{content:"";position:absolute;border-radius:50%;pointer-events:none}
+.grp-hero::before{width:190px;height:190px;right:-60px;top:-80px;background:rgba(255,255,255,.16)}
+.grp-hero::after{width:130px;height:130px;left:-45px;bottom:-70px;background:rgba(255,214,102,.25)}
+.grp-hero>*{position:relative;z-index:1}
+.grp-hero .top{display:flex;align-items:center;gap:14px}
+.grp-hero .ttl{flex:1;min-width:0;font-size:1.3rem;font-weight:800;line-height:1.3;word-break:break-word}
+.grp-hero .ttl .ico{width:1.15em;height:1.15em;margin-right:6px;vertical-align:-.18em}
+.grp-hero .goal{margin:6px 0 0;opacity:.95;white-space:pre-wrap;line-height:1.5;font-size:.95rem}
+.grp-hero .ring{flex:none;width:76px;height:76px;border-radius:50%;display:grid;place-items:center;
+  box-shadow:0 6px 18px rgba(60,20,120,.3)}
+.grp-hero .ring b{width:60px;height:60px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+  background:rgba(70,30,140,.45);font-size:1.2rem;font-weight:800}
+.grp-hero .ring small{font-size:.7rem;margin-left:1px;opacity:.85}
+.grp-hero .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.grp-hero .chip{display:inline-flex;align-items:center;gap:4px;padding:3px 10px;border-radius:999px;font-size:.78rem;
+  font-weight:600;background:rgba(255,255,255,.2);border:1px solid rgba(255,255,255,.3)}
+.grp-hero .chip .ico{width:1em;height:1em}
+.grp-hero .chip.hot{background:#FFD166;color:#5A3300;border-color:transparent}
+.grp-hero .chip.ok{background:#7CF0B0;color:#0B4A2C;border-color:transparent}
+.grp-hero .avs{display:flex;align-items:center;margin-top:12px}
+.grp-hero .avs .avatar{margin-left:-8px;border:2px solid rgba(255,255,255,.9);box-shadow:0 2px 6px rgba(0,0,0,.18)}
+.grp-hero .avs .avatar:first-child{margin-left:0}
+.grp-hero .avs .more{margin-left:6px;font-size:.8rem;font-weight:700;opacity:.9}
+.grp-hero .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
+.grp-hero .stat{background:rgba(255,255,255,.16);border-radius:14px;padding:8px 10px;font-size:.75rem;line-height:1.3}
+.grp-hero .stat b{display:block;font-size:1.3rem}
+.grp-hero .stat i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px}
+.grp-hero .grp-bar{background:rgba(255,255,255,.25);height:9px;margin:12px 0 0}
+.grp-hero .grp-bar>i{background:linear-gradient(90deg,#FFE08A,#fff)}
+@keyframes grpIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@keyframes grpShine{0%{transform:translateX(-100%)}60%,100%{transform:translateX(220%)}}
+@keyframes grpWiggle{0%,100%{transform:rotate(0)}20%{transform:rotate(-14deg)}40%{transform:rotate(12deg)}60%{transform:rotate(-6deg)}}
+/* 成員卡：每個人一個代表色（--mc / --mc2，跟頭像底色同一組，在 render 時依成員產生） */
+:is([class*="st-key-grp_m_"],[class*="st-key-grp_pm_"]){position:relative;overflow:hidden;
+  border-color:color-mix(in srgb,var(--mc,#6C63FF) 38%,transparent)!important;
+  background:linear-gradient(135deg,color-mix(in srgb,var(--mc,#6C63FF) 13%,transparent),
+    color-mix(in srgb,var(--mc2,#B39DFF) 3%,transparent) 70%)!important;animation:grpIn .4s var(--ease) both}
+:is([class*="st-key-grp_m_"],[class*="st-key-grp_pm_"])::before{content:"";position:absolute;left:0;top:0;bottom:0;
+  width:5px;background:linear-gradient(var(--mc,#6C63FF),var(--mc2,#B39DFF))}
+.grp-who .nm{color:color-mix(in srgb,var(--mc,currentColor) 70%,currentColor)}
+.grp-who .cnt{padding:2px 9px;border-radius:999px;font-weight:700;opacity:1!important;
+  color:color-mix(in srgb,var(--mc,#6C63FF) 75%,currentColor);background:color-mix(in srgb,var(--mc,#6C63FF) 16%,transparent)}
+.grp-who .avatar{box-shadow:0 0 0 3px color-mix(in srgb,var(--mc,#6C63FF) 30%,transparent)}
+[class*="st-key-grp_r_"]{border-radius:10px;transition:background .2s ease}
+[class*="st-key-grp_r_"]:hover{background:color-mix(in srgb,var(--mc,#6C63FF) 8%,transparent)}
+.st-key-grp_free{border:2px dashed rgba(224,138,30,.55)!important;background:rgba(224,138,30,.07)!important}
 .grp-bar{height:8px;border-radius:8px;background:var(--line);overflow:hidden;margin:10px 0 4px}
-.grp-bar>i{display:block;height:100%;border-radius:8px;background:linear-gradient(90deg,#6C63FF,#2E9E6A);
-  transition:width .5s var(--ease)}
+.grp-bar>i{position:relative;overflow:hidden;display:block;height:100%;border-radius:8px;
+  background:linear-gradient(90deg,var(--mc,#6C63FF),var(--mc2,#2E9E6A));transition:width .5s var(--ease)}
+.grp-bar>i::after{content:"";position:absolute;inset:0;transform:translateX(-100%);
+  background:linear-gradient(90deg,transparent,rgba(255,255,255,.55),transparent);animation:grpShine 2.4s ease-in-out .6s 2}
 .grp-bar.sm{height:5px;margin:6px 0 0}
 .grp-who{display:flex;align-items:center;gap:10px}
 .grp-who .nm{font-weight:700}
@@ -50,7 +100,7 @@ _CSS = """<style>
 .grp-who .cnt{font-size:.8rem;opacity:.7;white-space:nowrap}
 .grp-task{display:flex;align-items:center;gap:8px;min-height:2.3rem;line-height:1.35}
 .grp-task.done .tt{text-decoration:line-through;opacity:.55}
-.grp-task .dot{flex:none;width:10px;height:10px;border-radius:50%;border:2px solid var(--acc)}
+.grp-task .dot{flex:none;width:10px;height:10px;border-radius:50%;border:2px solid var(--mc,var(--acc))}
 .grp-task.done .dot{background:#2E9E6A;border-color:#2E9E6A}
 .grp-note{margin:-6px 0 8px 28px;font-size:.8rem;line-height:1.45}
 .grp-note .nt{opacity:.8;white-space:pre-wrap;word-break:break-word}
@@ -59,14 +109,21 @@ _CSS = """<style>
 .grp-log{font-size:.85rem;line-height:1.5;margin:0;padding-left:1.1rem}
 .grp-log li{margin:2px 0}
 .grp-log .muted{font-size:.75rem}
-.grp-nudge{border-left:4px solid #E08A1E}
+.grp-nudge{border-left:4px solid #E08A1E;background:linear-gradient(135deg,rgba(255,170,60,.22),rgba(229,72,111,.10))!important}
+.grp-nudge .bell{display:inline-block;margin-right:6px;animation:grpWiggle 1.6s ease-in-out 3}
 .grp-nudge ul{margin:6px 0 0;padding-left:1.1rem}
 /* 一個小目標一列：手機上也不要把右邊的按鈕擠到下一行 */
 [class*="st-key-grp_r_"] [data-testid="stHorizontalBlock"]{flex-wrap:nowrap!important;gap:8px}
 [class*="st-key-grp_r_"] [data-testid="stColumn"]:first-child{flex:1 1 auto!important;min-width:0!important;width:auto!important}
 [class*="st-key-grp_r_"] [data-testid="stColumn"]:last-child{flex:0 0 auto!important;min-width:0!important;width:auto!important}
 [class*="st-key-grp_r_"] button{min-height:2.1rem;padding:2px 12px}
+@media (prefers-reduced-motion:reduce){
+  .grp-hero,[class*="st-key-grp_m_"],[class*="st-key-grp_pm_"],.grp-bar>i::after,.grp-nudge .bell{animation:none!important}
+}
 @media (max-width:640px){
+  .grp-hero{padding:16px 16px 14px;border-radius:18px}
+  .grp-hero .ttl{font-size:1.15rem}
+  .grp-hero .ring{width:64px;height:64px}.grp-hero .ring b{width:50px;height:50px;font-size:1rem}
   [class*="st-key-grp_r_"] button{width:2.4rem;padding:0}
   [class*="st-key-grp_r_"] button p{font-size:0}
   [class*="st-key-grp_r_"] button p::before{margin-right:0;width:18px!important;height:18px!important}
@@ -379,7 +436,8 @@ def _bar(done: int, total: int, cls: str = "") -> str:
     return f'<div class="grp-bar {cls}"><i style="width:{pct}%"></i></div>'
 
 
-def _deadline_badge(iso: str, all_done: bool) -> str:
+def _deadline_chip(iso: str, all_done: bool) -> str:
+    """漸層大卡上的期限小膠囊：快到期（3 天內）或過期時用黃色提醒。"""
     if not iso:
         return ""
     try:
@@ -389,11 +447,13 @@ def _deadline_badge(iso: str, all_done: bool) -> str:
     left = (d - today_tw()).days
     when = fmt_day(d, year=d.year != today_tw().year)
     if all_done:
-        return badge(t(f"{when} 截止", f"Due {when}"), DONE, ico="event")
-    if left < 0:
-        return badge(t(f"已過期（{when}）", f"Overdue ({when})"), LATE, ico="event")
-    text = t("今天截止", "Due today") if left == 0 else t(f"剩 {left} 天（{when}）", f"{left} days left ({when})")
-    return badge(text, LATE if left <= 3 else TODO, ico="hourglass")
+        text, hot = t(f"{when} 截止", f"Due {when}"), False
+    elif left < 0:
+        text, hot = t(f"已過期（{when}）", f"Overdue ({when})"), True
+    else:
+        text = t("今天截止", "Due today") if left == 0 else t(f"剩 {left} 天（{when}）", f"{left} days left ({when})")
+        hot = left <= 3
+    return f'<span class="chip {"hot" if hot else ""}">{icon("hourglass")} {esc(text)}</span>'
 
 
 def _start(uid: str) -> None:
@@ -425,18 +485,44 @@ def _start(uid: str) -> None:
 
 
 def _header(g: dict, names: dict) -> None:
+    """最上方的漸層大卡：名稱、共同目標、進度圈、期限 / 成員、成員頭像、完成 / 進行中 / 逾期統計。"""
     tasks = g["tasks"]
     done = sum(1 for x in tasks if x.get("done"))
+    today = today_tw().isoformat()
+    late = sum(1 for x in tasks if not x.get("done") and x.get("due") and x["due"] < today)
     all_done = bool(tasks) and done == len(tasks)
     pct = round(done / len(tasks) * 100) if tasks else 0
-    goal = f'<div class="grp-goal">{esc(g["goal"])}</div>' if g.get("goal") else ""
-    state = (badge(t("全部完成！", "All done!"), DONE, ico="party") if all_done
-             else badge(t(f"完成 {done}/{len(tasks)}", f"{done}/{len(tasks)} done"), TODO, ico="check-square"))
-    html(card(f'<div class="card-head"><span class="card-title">{esc(g["name"])}</span>{state}</div>{goal}'
-              f'<div class="grp-meta">{_deadline_badge(g.get("deadline", ""), all_done)}'
-              f'{badge(t(f"{len(names)} 位成員", f"{len(names)} members"), "#2C8BC9", ico="person")}'
-              f'<span class="muted">{t(f"整體進度 {pct}%", f"Overall {pct}%")}</span></div>'
-              f'{_bar(done, len(tasks))}'))
+    goal = f'<div class="goal">{esc(g["goal"])}</div>' if g.get("goal") else ""
+    state = (f'<span class="chip ok">{icon("party")} {t("全部完成！", "All done!")}</span>' if all_done else "")
+    ring = (f'<div class="ring" style="background:conic-gradient(#FFE08A 0deg,#fff {pct * 3.6:.0f}deg,'
+            f'rgba(255,255,255,.22) {pct * 3.6:.0f}deg)"><b>{pct}<small>%</small></b></div>')
+    shown = g["members"][:6]
+    avs = "".join(avatar_html(m, names[m], 30) for m in shown)
+    more = f'<span class="more">+{len(g["members"]) - len(shown)}</span>' if len(g["members"]) > len(shown) else ""
+    stat = lambda n, zh, en, c: (f'<div class="stat"><b>{n}</b><i style="background:{c}"></i>{t(zh, en)}</div>')  # noqa: E731
+    html(f'<div class="grp-hero"><div class="top"><div class="ttl">{icon("goal")}{esc(g["name"])}</div>{ring}</div>'
+         f'{goal}<div class="chips">{state}{_deadline_chip(g.get("deadline", ""), all_done)}'
+         f'<span class="chip">{icon("person")} {t(f"{len(names)} 位成員", f"{len(names)} members")}</span></div>'
+         f'<div class="avs">{avs}{more}</div>'
+         f'<div class="stats">{stat(done, "已完成", "Done", "#7CF0B0")}'
+         f'{stat(len(tasks) - done - late, "進行中", "In progress", "#FFE08A")}'
+         f'{stat(late, "已逾期", "Overdue", "#FF9BB0")}</div>{_bar(done, len(tasks))}</div>')
+
+
+def _member_colors(order: list[str], prefix: str) -> None:
+    """依成員產生代表色：.st-key-{prefix}{i} 設定 --mc / --mc2，卡片的色條、進度條、圓點都會跟著變；順便錯開進場動畫。"""
+    colors, used = [], set()
+    for m in order:  # 同一團體裡盡量不重複：撞色就往後找沒用過的那組
+        c = user_colors(m)
+        if c in used and len(used) < len(GRADIENTS):
+            i = GRADIENTS.index(c)
+            c = next(GRADIENTS[(i + k) % len(GRADIENTS)] for k in range(1, len(GRADIENTS))
+                     if GRADIENTS[(i + k) % len(GRADIENTS)] not in used)
+        used.add(c)
+        colors.append(c)
+    rules = "".join(f".st-key-{prefix}{i}{{--mc:{a};--mc2:{b};animation-delay:{min(i, 8) * 60}ms}}"
+                    for i, (a, b) in enumerate(colors))
+    html(f"<style>{rules}</style>")
 
 
 def _nudges_box(uid: str, g: dict, names: dict) -> None:
@@ -446,7 +532,7 @@ def _nudges_box(uid: str, g: dict, names: dict) -> None:
     tasks = {x["id"]: x for x in g["tasks"]}
     items = "".join(f'<li><b>{esc(names.get(n["from"], "?"))}</b> {t("提醒你完成", "reminded you about")} '
                     f'「{esc(tasks[n["task"]]["title"])}」</li>' for _, n in mine)
-    html(card(f'<div class="card-title">{t("隊友在催你了！", "Your teammates are waiting on you!")}</div><ul>{items}</ul>',
+    html(card(f'<div class="card-title"><span class="bell">⏰</span>{t("隊友在催你了！", "Your teammates are waiting on you!")}</div><ul>{items}</ul>',
               "grp-nudge"))
     st.button(t("知道了", "Got it"), key="grp_seen", on_click=_act, args=(dismiss_nudges, uid, g["id"]))
 
@@ -503,6 +589,7 @@ def _task_cols(uid, g, task, names, mine, due, can_del, can_nudge) -> None:
 
 def _members(uid: str, g: dict, names: dict) -> None:
     order = [uid] + [m for m in g["members"] if m != uid]  # 自己排第一個
+    _member_colors(order, "grp_m_")
     for i, m in enumerate(order):
         tasks = [x for x in g["tasks"] if x.get("assignee") == m]
         done = sum(1 for x in tasks if x.get("done"))
@@ -520,7 +607,7 @@ def _members(uid: str, g: dict, names: dict) -> None:
     free = [x for x in g["tasks"] if x.get("assignee") not in g["members"]]
     if free:
         with st.container(border=True, key="grp_free"):
-            html(f'<div class="card-title">{t("沒人負責的小目標", "Unassigned tasks")}</div>')
+            html(f'<div class="card-title">🙋 {t("沒人負責的小目標", "Unassigned tasks")}</div>')
             for task in free:
                 c1, c2 = st.columns([5, 2], vertical_alignment="center")
                 c1.markdown(esc(task["title"]))
@@ -600,6 +687,7 @@ def _activity(g: dict) -> None:
 def _roster(uid: str, g: dict, names: dict) -> None:
     """側邊面板「組員」：每個人的頭像、進度、還沒做完的小目標，以及「分配」按鈕（直接指派小目標給他）。"""
     order = [uid] + [m for m in g["members"] if m != uid]
+    _member_colors(order, "grp_pm_")
     for i, m in enumerate(order):
         tasks = [x for x in g["tasks"] if x.get("assignee") == m]
         done = sum(1 for x in tasks if x.get("done"))
@@ -730,7 +818,7 @@ _PANEL_CSS = """<style>
 /* 右邊緣的「組員」按鈕：直式小標籤，貼在畫面右側中間 */
 .st-key-grp_panel_btn{position:fixed!important;right:0;top:42%;z-index:998;width:auto!important}
 .st-key-grp_panel_btn button{writing-mode:vertical-rl;min-height:0;padding:14px 8px;border-radius:14px 0 0 14px;
-  border:none;background:linear-gradient(180deg,#6C63FF,#8B7DFF);color:#fff;letter-spacing:2px;font-weight:700;
+  border:none;background:linear-gradient(180deg,#6C63FF,#A24FE0 60%,#FF6F91);color:#fff;letter-spacing:2px;font-weight:700;
   box-shadow:-6px 8px 22px rgba(108,99,255,.38);transition:padding .2s ease}
 .st-key-grp_panel_btn button:hover{padding-right:12px;color:#fff}
 .st-key-grp_panel_btn button p::before{margin:0 0 6px 0!important;transform:rotate(0)}
@@ -738,9 +826,10 @@ body:has([role='dialog']) .st-key-grp_panel_btn,body:has([data-testid='stPopover
 /* 面板本體：固定在右側、Streamlit 頂部列下方，可以自己捲動 */
 .st-key-grp_panel{position:fixed!important;top:3.75rem;right:0;bottom:0;z-index:1000;width:min(400px,92vw)!important;
   overflow-y:auto;overscroll-behavior:contain;padding:14px 16px calc(24px + env(safe-area-inset-bottom));
-  background:var(--card-bg);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
+  background:var(--card-bg);
   border-left:1px solid var(--line);border-radius:18px 0 0 0;box-shadow:-14px 0 36px rgba(0,0,0,.28);
   animation:grpSlide .28s var(--ease) both}
+@supports not (color:hsl(from red h s l)){.st-key-grp_panel{backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}}
 @keyframes grpSlide{from{transform:translateX(100%);opacity:.4}to{transform:none;opacity:1}}
 .grp-sec{font-weight:700;font-size:.9rem;color:var(--acc-text);margin:14px 0 2px}
 .grp-todo{margin:8px 0 2px;padding-left:3.2rem;font-size:.85rem;line-height:1.45}
@@ -784,6 +873,9 @@ def render() -> None:
         return
     names = _names(g)
     _header(g, names)
+    if g["tasks"] and all(x.get("done") for x in g["tasks"]) and not ss.get(f"grp_cheer_{g['id']}"):
+        ss[f"grp_cheer_{g['id']}"] = True
+        st.balloons()
     _nudges_box(uid, g, names)
     _add_fab(uid, g, names)
     _members(uid, g, names)

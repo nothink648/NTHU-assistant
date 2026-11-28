@@ -30,31 +30,30 @@ _CSS = """
   :root{--solid:hsl(from currentColor 220 24 clamp(7,calc((50 - l) * 999),100))}
 }
 
-/* ---------- 動態背景（所有分頁）：兩層緩慢漂移的極光色塊 + 一層飄動的光點 ---------- */
+/* ---------- 動態背景（所有分頁）：兩層緩慢漂移的極光色塊 + 一層光點 ----------
+   效能：不用 filter:blur（全螢幕模糊每一格都要重算），改用較寬的漸層讓邊緣自然變柔；
+   只做 translate3d（交給 GPU 合成，不重畫），手機 / 觸控裝置 / 省電省流量時背景完全靜止。 */
 .stApp{isolation:isolate}
 .stApp::before,.stApp::after,[data-testid="stAppViewContainer"]::before{
   content:"";position:fixed;pointer-events:none;z-index:-1}
-.stApp::before,.stApp::after{will-change:transform;backface-visibility:hidden}
-.stApp::before{inset:-25%;filter:blur(40px);
-  background:radial-gradient(circle at 22% 28%,rgba(108,99,255,.30),transparent 34%),
-             radial-gradient(circle at 78% 18%,rgba(229,72,111,.20),transparent 30%),
-             radial-gradient(circle at 62% 82%,rgba(46,158,106,.18),transparent 32%);
-  animation:auroraA 24s ease-in-out infinite alternate}
-.stApp::after{inset:-25%;filter:blur(50px);
-  background:radial-gradient(circle at 75% 62%,rgba(44,139,201,.22),transparent 30%),
-             radial-gradient(circle at 28% 78%,rgba(224,138,30,.15),transparent 28%),
-             radial-gradient(circle at 45% 40%,rgba(155,81,224,.14),transparent 30%);
-  animation:auroraB 31s ease-in-out infinite alternate}
-[data-testid="stAppViewContainer"]::before{inset:-68px 0 0 -34px;opacity:.5;will-change:transform;
+.stApp::before,.stApp::after{inset:-10%;backface-visibility:hidden}
+.stApp::before{
+  background:radial-gradient(circle at 22% 28%,rgba(108,99,255,.26),transparent 42%),
+             radial-gradient(circle at 78% 18%,rgba(229,72,111,.17),transparent 38%),
+             radial-gradient(circle at 62% 82%,rgba(46,158,106,.15),transparent 40%);
+  animation:auroraA 40s ease-in-out infinite alternate}
+.stApp::after{
+  background:radial-gradient(circle at 75% 62%,rgba(44,139,201,.19),transparent 38%),
+             radial-gradient(circle at 28% 78%,rgba(224,138,30,.13),transparent 36%),
+             radial-gradient(circle at 45% 40%,rgba(155,81,224,.12),transparent 38%);
+  animation:auroraB 52s ease-in-out infinite alternate}
+[data-testid="stAppViewContainer"]::before{inset:0;opacity:.5;
   background-image:radial-gradient(rgba(108,99,255,.35) 1.2px,transparent 1.6px);background-size:34px 34px;
   -webkit-mask-image:radial-gradient(ellipse at 50% 30%,#000 10%,transparent 70%);
-          mask-image:radial-gradient(ellipse at 50% 30%,#000 10%,transparent 70%);
-  animation:dotsDrift 40s linear infinite}
-@keyframes auroraA{0%{transform:translate(0,0) rotate(0deg) scale(1)}
-  50%{transform:translate(7%,-5%) rotate(14deg) scale(1.1)}100%{transform:translate(-6%,6%) rotate(-10deg) scale(1)}}
-@keyframes auroraB{0%{transform:translate(0,0) rotate(0deg) scale(1.05)}
-  50%{transform:translate(-8%,4%) rotate(-12deg) scale(.95)}100%{transform:translate(5%,-6%) rotate(8deg) scale(1.1)}}
-@keyframes dotsDrift{from{transform:translate3d(0,0,0)}to{transform:translate3d(34px,68px,0)}}
+          mask-image:radial-gradient(ellipse at 50% 30%,#000 10%,transparent 70%)}
+@keyframes auroraA{0%{transform:translate3d(0,0,0)}50%{transform:translate3d(5%,-4%,0)}100%{transform:translate3d(-4%,4%,0)}}
+@keyframes auroraB{0%{transform:translate3d(0,0,0)}50%{transform:translate3d(-5%,3%,0)}100%{transform:translate3d(4%,-4%,0)}}
+@media (max-width:640px),(pointer:coarse),(prefers-reduced-data:reduce){.stApp::before,.stApp::after{animation:none}}
 [data-testid="stHeader"]{background:transparent!important}
 /* 右上角選單只留主題切換：隱藏 Print、Record screen（Rerun / Clear cache / Deploy 由 config.toml 的 toolbarMode="viewer" 隱藏） */
 [data-testid="stMainMenuItem-print"],[data-testid="stMainMenuItem-recordScreencast"],[data-testid="stMainMenuDivider"]{display:none!important}
@@ -84,11 +83,10 @@ _CSS = """
 [data-testid="stExpander"] details{background:var(--solid)}
 
 /* ---------- 動畫 ---------- */
-@keyframes fadeUp{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+@keyframes fadeUp{from{opacity:0;transform:translate3d(0,8px,0)}to{opacity:1;transform:none}}
 @keyframes fadeIn{from{opacity:0}to{opacity:1}}
 @keyframes popIn{from{opacity:0;transform:scale(.94)}to{opacity:1;transform:none}}
 @keyframes slideRight{from{opacity:0;transform:translateX(-10px)}to{opacity:1;transform:none}}
-@keyframes heroShift{0%{background-position:0% 50%}50%{background-position:100% 50%}100%{background-position:0% 50%}}
 @keyframes floaty{0%,100%{transform:translate3d(0,0,0)}50%{transform:translate3d(0,-5px,0)}}
 @keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(229,72,111,.35)}50%{box-shadow:0 0 0 6px rgba(229,72,111,0)}}
 @keyframes livePulse{0%,100%{opacity:1}50%{opacity:.35}}
@@ -105,8 +103,8 @@ hr{border-color:var(--line)!important}
 .block-container>div>[data-testid="stVerticalBlock"]>div>[data-testid="stHorizontalBlock"],
 .block-container>div>[data-testid="stVerticalBlock"]>[data-testid="stExpander"],
 .block-container>div>[data-testid="stVerticalBlock"]>[data-testid="stTabs"],
-.block-container>div>[data-testid="stVerticalBlock"]>div>[data-testid="stTabs"]{animation:fadeUp .45s var(--ease) both}
-[data-testid="stTabPanel"],[data-baseweb="tab-panel"]{animation:fadeUp .38s var(--ease) both}
+.block-container>div>[data-testid="stVerticalBlock"]>div>[data-testid="stTabs"]{animation:fadeUp .32s var(--ease) both}
+[data-testid="stTabPanel"],[data-baseweb="tab-panel"]{animation:fadeUp .28s var(--ease) both}
 [data-testid="stExpanderDetails"]{animation:fadeIn .3s ease both}
 [data-testid="stAlert"],[data-testid="stAlertContainer"]{animation:slideRight .35s var(--ease) both}
 
@@ -117,20 +115,35 @@ hr{border-color:var(--line)!important}
   [data-testid="stSidebarNavLink"] span{font-size:1.12rem!important}
   [data-testid="stSidebar"] [data-testid="stMarkdownContainer"] p,[data-testid="stSidebar"] label p{font-size:1.02rem}
 }
+/* 手機：Streamlit 開關側邊欄是把寬度從 0 拉到 300px（每一格都要重排整頁 → 卡頓）。
+   改成固定寬度、浮在內容上方，只用 transform 滑進滑出（GPU 合成、不重排），寬度也縮小、項目排緊一點 */
+@media (max-width:767.98px){
+  [data-testid="stSidebar"]{--sbw:min(256px,74vw);position:fixed!important;top:0;left:0;bottom:0;height:100dvh!important;
+    width:var(--sbw)!important;min-width:var(--sbw)!important;max-width:var(--sbw)!important;
+    transition:transform .26s cubic-bezier(.22,.8,.24,1),box-shadow .26s ease!important;will-change:transform;
+    contain:layout paint style;box-shadow:10px 0 30px rgba(0,0,0,.28)}
+  [data-testid="stSidebar"][aria-expanded="false"]{transform:translate3d(-105%,0,0)!important;box-shadow:none}
+  [data-testid="stSidebarContent"]{overscroll-behavior:contain}
+  [data-testid="stSidebarNavLink"]{padding:5px 10px!important;margin:1px 0;min-height:2.3rem}
+  [data-testid="stSidebarNavLink"] span{font-size:.95rem!important}
+  [data-testid="stSidebarNavItems"] [data-testid="stSidebarNavLink"]::before{width:19px!important;height:19px!important;margin-right:10px!important}
+  [data-testid="stSidebarUserContent"] .side-brand{font-size:1.3rem;left:1rem}
+  [data-testid="stSidebarUserContent"] :is([data-testid="stElementContainer"],.element-container):has(.side-brand){left:1rem!important}
+}
 [data-testid="stSidebar"] h1{font-size:1.6rem;font-weight:800;letter-spacing:.5px}
 [data-testid="stSidebarNavLink"]{display:flex!important;align-items:center}
 /* 1.37 會把導覽清單限高並出現「View more」，全部展開 */
 [data-testid="stSidebarNavItems"]{max-height:none!important}
 [data-testid="stSidebarNavViewButton"]{display:none!important}
 [data-testid="stSidebarNavLink"]{border-radius:10px;transition:background .2s ease,transform .2s var(--ease)}
-[data-testid="stSidebarNavLink"]:hover{transform:translateX(3px);background:var(--acc-soft)!important}
+@media (hover:hover){[data-testid="stSidebarNavLink"]:hover{transform:translateX(3px);background:var(--acc-soft)!important}}
 [data-testid="stSidebarNavLink"][aria-current="page"],[data-testid="stSidebarNavLink"].active{background:var(--acc-soft)!important;box-shadow:inset 3px 0 0 var(--acc)}
 [data-testid="stSidebarNavLink"] span{transition:color .2s}
 [data-testid="stSidebarNavLink"][aria-current="page"] span{color:var(--acc)!important;font-weight:700}
 
 /* ---------- 按鈕 ---------- */
 .stButton>button,.stFormSubmitButton>button{border-radius:12px;font-weight:600;transition:transform .18s var(--ease),box-shadow .18s ease,background .18s ease,border-color .18s ease}
-.stButton>button:hover,.stFormSubmitButton>button:hover{transform:translateY(-1px);box-shadow:0 6px 16px rgba(108,99,255,.22);border-color:var(--acc);color:var(--acc)}
+@media (hover:hover){.stButton>button:hover,.stFormSubmitButton>button:hover{transform:translateY(-1px);box-shadow:0 6px 16px rgba(108,99,255,.22);border-color:var(--acc);color:var(--acc)}}
 .stButton>button:active,.stFormSubmitButton>button:active{transform:translateY(0) scale(.97)}
 [data-testid="stBaseButton-primary"],[data-testid="stBaseButton-primaryFormSubmit"],
 [data-testid="baseButton-primary"],[data-testid="baseButton-primaryFormSubmit"]{background:linear-gradient(120deg,var(--acc),var(--acc2))!important;border:none!important;color:#fff!important}
@@ -166,21 +179,20 @@ iframe[title="st.iframe"],[data-testid="stIFrame"]{border-radius:16px;border:1px
 
 /* ---------- 頁首 Hero ---------- */
 .hero{position:relative;overflow:hidden;display:flex;align-items:center;gap:18px;padding:22px 26px;margin-bottom:8px;border-radius:20px;
-  background:linear-gradient(120deg,#6C63FF,#8E7CFF,#B39DFF,#8E7CFF,#6C63FF);background-size:300% 300%;
-  animation:heroShift 14s ease infinite,fadeUp .5s var(--ease) both;box-shadow:0 10px 28px rgba(108,99,255,.25)}
+  background:linear-gradient(120deg,#6C63FF,#8E7CFF 55%,#B39DFF);animation:fadeUp .35s var(--ease) both;box-shadow:0 10px 28px rgba(108,99,255,.25)}
 .hero::before,.hero::after{content:"";position:absolute;border-radius:50%;background:rgba(255,255,255,.13);pointer-events:none}
 .hero::before{width:220px;height:220px;right:-60px;top:-110px}
 .hero::after{width:120px;height:120px;right:140px;bottom:-80px}
 .hero-icon{font-size:2.3rem;line-height:1;background:rgba(255,255,255,.2);border-radius:16px;padding:12px 14px;
-  animation:floaty 4s ease-in-out infinite;will-change:transform;backface-visibility:hidden;display:grid;place-items:center}
+  animation:floaty 3s ease-in-out 2;display:grid;place-items:center}
 .hero-icon .ico{width:2.6rem;height:2.6rem;color:#fff;vertical-align:0}
 .hero h1{margin:0!important;padding:0!important;font-size:1.75rem!important;color:#fff!important;letter-spacing:.5px}
 .hero p{margin:4px 0 0!important;opacity:.92;font-size:.95rem;color:#fff!important}
 
 /* ---------- 卡片 ---------- */
 .card{background:var(--card-bg);border:1px solid var(--line);border-radius:16px;padding:16px 18px;margin-bottom:14px;
-  transition:transform .25s var(--ease),box-shadow .25s ease,border-color .25s ease;animation:fadeUp .5s var(--ease) both}
-.card:hover{transform:translateY(-3px);box-shadow:0 12px 28px rgba(108,99,255,.14);border-color:var(--acc-line)}
+  transition:transform .25s var(--ease),box-shadow .25s ease,border-color .25s ease;animation:fadeUp .35s var(--ease) both}
+@media (hover:hover){.card:hover{transform:translateY(-3px);box-shadow:0 12px 28px rgba(108,99,255,.14);border-color:var(--acc-line)}}
 :is([data-testid="stColumn"],[data-testid="column"]):nth-child(2) .card{animation-delay:.07s}
 :is([data-testid="stColumn"],[data-testid="column"]):nth-child(3) .card{animation-delay:.14s}
 :is([data-testid="stColumn"],[data-testid="column"]):nth-child(4) .card{animation-delay:.21s}
@@ -191,8 +203,7 @@ iframe[title="st.iframe"],[data-testid="stIFrame"]{border-radius:16px;border:1px
 .big{font-size:1.5rem;font-weight:800;color:var(--acc-text);line-height:1.3}
 .muted{opacity:.62;font-size:.85rem}
 .empty{text-align:center;padding:10px 0 4px;opacity:.6;font-size:.9rem}
-.empty .em{display:block;width:max-content;margin:0 auto 4px;font-size:1.8rem;animation:floaty 3.5s ease-in-out infinite;
-  will-change:transform;backface-visibility:hidden}
+.empty .em{display:block;width:max-content;margin:0 auto 4px;font-size:1.8rem;animation:floaty 3s ease-in-out 2}
 .badge{display:inline-flex;align-items:center;gap:4px;padding:2px 10px;border-radius:999px;font-size:.75rem;font-weight:700;white-space:nowrap;
   color:color-mix(in srgb,var(--c,#6C63FF) 78%,currentColor);background:color-mix(in srgb,var(--c,#6C63FF) 15%,transparent)}
 .badge.live::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;animation:livePulse 1.4s ease-in-out infinite}
@@ -214,12 +225,12 @@ iframe[title="st.iframe"],[data-testid="stIFrame"]{border-radius:16px;border:1px
 .card.route{border-top-left-radius:14px;border-top-right-radius:14px}
 .exam{border-left:5px solid var(--acc)}
 .exam.urgent{border-left-color:#E5486F;background:linear-gradient(rgba(229,72,111,.07),rgba(229,72,111,.07)),var(--solid)}
-.exam.urgent .badge{animation:pulse 2s ease-in-out infinite}
+.exam.urgent .badge{animation:pulse 2s ease-in-out 3}
 .links{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
 .link-chip{display:inline-flex;align-items:center;gap:4px;padding:3px 12px;border-radius:999px;font-size:.8rem;font-weight:600;
   text-decoration:none!important;color:var(--acc-text)!important;background:var(--acc-soft);border:1px solid var(--acc-line);
   transition:transform .18s var(--ease),background .18s,box-shadow .18s;animation:popIn .3s var(--ease) both}
-.link-chip:hover{transform:translateY(-1px);background:rgba(108,99,255,.2);box-shadow:0 4px 12px rgba(108,99,255,.2)}
+@media (hover:hover){.link-chip:hover{transform:translateY(-1px);background:rgba(108,99,255,.2);box-shadow:0 4px 12px rgba(108,99,255,.2)}}
 
 /* ---------- 課表 ---------- */
 .tt-wrap{overflow-x:auto;padding-bottom:6px;margin-top:6px}
@@ -233,7 +244,7 @@ iframe[title="st.iframe"],[data-testid="stIFrame"]{border-radius:16px;border:1px
 .tt-e{background:rgba(127,127,127,.04)}
 .ttg>.tt-c{justify-self:start;width:100%;padding:6px 8px;font-size:.78rem;line-height:1.35;overflow:hidden;
   animation:popIn .4s var(--ease) both;transition:transform .2s var(--ease),box-shadow .2s;cursor:default}
-.ttg>.tt-c:hover{transform:scale(1.03);box-shadow:0 6px 16px rgba(0,0,0,.12);z-index:2}
+@media (hover:hover){.ttg>.tt-c:hover{transform:scale(1.03);box-shadow:0 6px 16px rgba(0,0,0,.12);z-index:2}}
 .tt-c b{font-size:.86rem}
 .ttg>.tt-c>*{display:block}
 .tt-x{color:#E5486F;font-weight:600}

@@ -69,6 +69,11 @@ def avatar_src(uid: str) -> str | None:
     return _data_uri(str(path), path.stat().st_mtime)
 
 
+def user_colors(uid: str) -> tuple[str, str]:
+    """每個帳號固定的一組顏色（頭像底色、團體目標裡的成員代表色都用它）。"""
+    return GRADIENTS[int(hashlib.md5((uid or "").encode()).hexdigest(), 16) % len(GRADIENTS)]
+
+
 def avatar_html(uid: str, name: str, size: int = 36, cls: str = "") -> str:
     """圓形頭像 HTML：有上傳就用圖片，沒有就用名字第一個字 + 固定底色。"""
     style = f"width:{size}px;height:{size}px;font-size:{size * 0.42:.0f}px"
@@ -76,7 +81,7 @@ def avatar_html(uid: str, name: str, size: int = 36, cls: str = "") -> str:
     if src:
         return (f'<img class="avatar {cls}" src="{src}" alt="{esc(name)}" '
                 f'style="{style};border-radius:50%;object-fit:cover;flex:none">')
-    a, b = GRADIENTS[int(hashlib.md5((uid or "").encode()).hexdigest(), 16) % len(GRADIENTS)]
+    a, b = user_colors(uid)
     return (f'<span class="avatar {cls}" style="{style};border-radius:50%;display:inline-grid;place-items:center;'
             f'flex:none;font-weight:800;color:#fff;background:linear-gradient(135deg,{a},{b})">'
             f'{esc((name or "?")[:1].upper())}</span>')

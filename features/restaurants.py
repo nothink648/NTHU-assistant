@@ -20,7 +20,7 @@ from datetime import date, datetime, timedelta
 import streamlit as st
 
 from config import now_tw
-from core.i18n import t, weekday
+from core.i18n import lang, t, tr, weekday
 from core import nthu_api, places
 from core.storage import load_json, load_user_json, save_user_json
 from core.icons import has, icon, label
@@ -112,6 +112,40 @@ def load_data(refresh: bool = False) -> dict:
     data.setdefault("buildings", [])
     data.update(error=err or t("餐廳 API 沒有資料", "The dining API returned no data"), offline=True)
     return data
+
+
+# 大樓 / 位置名稱（API 只有中文）：非中文介面顯示「英文名稱（中文）」，印尼文、越南文由英文查 core/locales 翻譯。
+# 有正式譯名或意思清楚的用翻譯，專有名詞用拼音（Fengyun、Shuimu）；新出現、表上沒有的名稱維持中文。
+PLACE_EN = {
+    "小吃部": "Food Court",
+    "水木生活中心": "Shuimu Student Center",
+    "風雲樓": "Fengyun Building", "風雲": "Fengyun Building",
+    "綜合教學大樓": "Nanda General Teaching Building",  # 南大校區
+    "人社院": "Humanities & Social Sciences Building",
+    "旺宏館": "Macronix Building",
+    "第二招待所": "Second Guest House",
+    "綜四館": "General Building IV", "綜合四館": "General Building IV",
+}
+GROUP_EN = {"其他餐廳": "Other places"}  # 分類名稱：直接翻譯，不附中文
+FLOOR = {"en": "{}F", "id": "Lt. {}", "vi": "tầng {}"}  # 2樓 → 2F / Lt. 2 / tầng 2
+_CN_NUM = {c: i for i, c in enumerate("一二三四五六七八九十", 1)}
+
+
+def place_name(zh: str) -> str:
+    """大樓 / 位置名稱翻成目前語言：中文原樣；其他語言「Fengyun Building 2F（風雲2樓）」，沒有對照的維持中文。"""
+    if not zh or lang() == "zh":
+        return zh
+    if zh in GROUP_EN:
+        return tr(GROUP_EN[zh])
+    base, floor = zh, ""
+    m = re.fullmatch(r"(.+?)\s*(\d+|[一二三四五六七八九十])\s*樓", zh)
+    if m and m.group(1) in PLACE_EN:
+        base = m.group(1)
+        n = m.group(2)
+        floor = " " + FLOOR.get(lang(), FLOOR["en"]).format(int(n) if n.isdigit() else _CN_NUM[n])
+    if base not in PLACE_EN:
+        return zh
+    return f"{tr(PLACE_EN[base])}{floor} ({zh})"
 
 
 def building_label(name: str) -> str:
@@ -388,7 +422,7 @@ def week_lines(r: dict) -> str:
 # ---------- 卡片 ----------
 def restaurant_card(r: dict, st_: dict, extra_cls: str = "") -> str:
     img = f'<img class="fimg" src="{esc(r["image"])}" alt="" loading="lazy">' if r.get("image") else '<div class="fimg"></div>'
-    area = esc(r.get("area") or r.get("building", ""))
+    area = esc(place_name(r.get("area") or r.get("building", "")))
     note = f'<div class="fnote">{icon("warning") or "⚠️"} {esc(r["note"])}</div>' if r.get("note") else ""
     phone = f'<div class="fphone">{icon("telephone") or "☎"} {esc(r["phone"])}</div>' if r.get("phone") else ""
     off = "" if st_["is_open"] else "is-off"
@@ -564,7 +598,7 @@ def _spin(cands: list[dict]) -> None:
 def reel_html(spin: dict, animate: bool) -> str:
     items = "".join(
         f'<div class="reel-item{" win" if i == spin["win_idx"] else ""}">{esc(r["name"])}'
-        f'<small>{esc(r.get("area") or r.get("building", ""))}</small></div>'
+        f'<small>{esc(place_name(r.get("area") or r.get("building", "")))}</small></div>'
         for i, r in enumerate(spin["reel"]))
     offset = (spin["win_idx"] - 1) * ROW_PX  # 讓得獎者停在中間那一列
     style, anim_css = f"transform:translateY(-{offset}px);", ""
@@ -585,12 +619,12 @@ def _roulette(rests: list[dict], stats: dict[str, dict], buildings: list[str]) -
                      key="food_roulette"):
         c1, c2 = st.columns([1, 2.4], vertical_alignment="center")
         with c1.popover(t("抽選範圍", "Pick from"), icon=":material/tune:", key="food_range"):
-            picked = st.multiselect(t("區域", "Areas"), buildings, default=buildings, key="food_areas",
+            picked = st.multiselect(t("區域", "Areas"), buildings, default=buildings, key="food_areas", format_func=place_name,
                                     placeholder=t("全部區域", "All areas"))
             only_open = st.toggle(t("只抽現在營業中的", "Only places open now"), value=True, key="food_only_open")
         areas = set(picked or buildings)
         scope = (t("全部區域", "All areas") if areas == set(buildings)
-                 else "、".join(b for b in buildings if b in areas))
+                 else t("、", ", ").join(place_name(b) for b in buildings if b in areas))
         c2.caption(scope + "　·　" + (t("只抽營業中", "open now only") if only_open else t("不限營業時間", "any time")))
         cands = [r for r in rests if r["is_food"] and r["building"] in areas
                  and (not only_open or stats[r["id"]]["is_open"])]
@@ -647,7 +681,7 @@ def render() -> None:
         st.markdown(f"#### {icon('clock') or '🕘'} {t('營業時間', 'Opening hours')}　{badge(open_txt, '#2E9E6A', live=n_open > 0)}",
                     unsafe_allow_html=True)
         f1, f2, f3 = st.columns([3, 1.3, 1.3], vertical_alignment="bottom")
-        q = f1.text_input(t("搜尋", "Search"), placeholder=t("店名或位置，例如：咖哩、風雲2樓", "Name or location (in Chinese), e.g. 咖哩"),
+        q = f1.text_input(t("搜尋", "Search"), placeholder=t("店名或位置，例如：咖哩、風雲2樓", "Name or location, e.g. 咖哩 or Fengyun"),
                           key="food_q",
                           label_visibility="collapsed")
         open_only = f2.toggle(t("只看營業中", "Open now only"), key="food_open_only")
@@ -659,12 +693,13 @@ def render() -> None:
             if open_only and not stats[r["id"]]["is_open"]:
                 return False
             if q.strip():
-                hay = f'{r["name"]} {r.get("area", "")} {r["building"]}'.casefold()
+                hay = (f'{r["name"]} {r.get("area", "")} {r["building"]} '
+                       f'{place_name(r.get("area", ""))} {place_name(r["building"])}').casefold()
                 return all(w in hay for w in q.casefold().split())
             return True
 
         order = {"open": 0, "closing": 1, "later": 2, "done": 3, "closed": 4, "unknown": 5}
-        tabs = st.tabs([t("全部", "All")] + buildings)
+        tabs = st.tabs([t("全部", "All")] + [place_name(b) for b in buildings])
         for tab, bname in zip(tabs, [None] + buildings):
             with tab:
                 items = [r for r in rests if (bname is None or r["building"] == bname) and match(r)]

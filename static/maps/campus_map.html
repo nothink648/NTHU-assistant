@@ -1,0 +1,355 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>校園互動地圖</title>
+<!-- 校園互動地圖：features/campus_map.py 用 components.iframe 開這一頁，設定（語言、文字、今天的課）放在網址 # 後面的 JSON。
+     不用 components.html（srcdoc）是因為 MapLibre 在 srcdoc iframe 裡圖磚會一直停在載入中；獨立網址也能讓瀏覽器快取這一頁。
+     底圖：OpenFreeMap（OpenStreetMap 向量圖磚，免金鑰）；大樓外形與步行路網：同資料夾的 campus.json -->
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<style>
+  :root{--acc:#6C63FF;--blue:#1A73E8;--txt:#202124;--sub:#5f6368;--line:#e3e3e8;--bg:#fff}
+  html,body{margin:0;height:100%;font-family:"Source Sans Pro",system-ui,-apple-system,"Segoe UI","Noto Sans TC",sans-serif;color:var(--txt)}
+  #app{position:relative;width:100%;height:100%;overflow:hidden;border-radius:16px;background:#eef0f4}
+  #map{position:absolute;inset:0}
+  .msg{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;color:var(--sub);font-size:14px}
+  /* 上方：搜尋列 + 分類 */
+  #top{position:absolute;left:10px;right:10px;top:10px;z-index:5;max-width:420px;pointer-events:none}
+  #top>*{pointer-events:auto}
+  .search{display:flex;align-items:center;gap:8px;background:var(--bg);border-radius:24px;padding:0 6px 0 14px;height:46px;
+    box-shadow:0 2px 6px rgba(60,64,67,.3),0 1px 2px rgba(60,64,67,.15)}
+  .search input{flex:1;min-width:0;border:0;outline:0;font-size:15px;background:transparent;color:var(--txt)}
+  .search .ic{font-size:18px;opacity:.6}
+  .search button{border:0;background:transparent;font-size:18px;width:34px;height:34px;border-radius:50%;cursor:pointer;color:var(--sub)}
+  #results{margin-top:6px;background:var(--bg);border-radius:14px;box-shadow:0 4px 14px rgba(60,64,67,.25);max-height:280px;overflow:auto;display:none}
+  #results.on{display:block}
+  .res{display:flex;gap:10px;align-items:center;padding:9px 14px;cursor:pointer;border-bottom:1px solid #f1f1f4;font-size:14px}
+  .res:last-child{border-bottom:0}
+  .res:hover,.res.kb{background:#f3f2ff}
+  .res .dot{flex:none;width:10px;height:10px;border-radius:50%}
+  .res small{display:block;color:var(--sub);font-size:12px}
+  .chips{display:flex;gap:6px;margin-top:8px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
+  .chips::-webkit-scrollbar{display:none}
+  .chip{flex:none;border:0;background:var(--bg);border-radius:16px;padding:6px 12px;font-size:13px;cursor:pointer;color:var(--txt);
+    box-shadow:0 1px 4px rgba(60,64,67,.28);display:flex;align-items:center;gap:6px;white-space:nowrap}
+  .chip i{width:9px;height:9px;border-radius:50%;display:inline-block}
+  .chip.on{background:#e8e6ff;color:#3d35c9;font-weight:600}
+  /* 右下：地圖按鈕 */
+  #ctl{position:absolute;right:10px;z-index:4;display:flex;flex-direction:column;gap:8px;transition:bottom .25s ease}
+  #ctl button{width:40px;height:40px;border:0;border-radius:50%;background:var(--bg);box-shadow:0 2px 6px rgba(60,64,67,.3);
+    font-size:15px;font-weight:700;color:#444;cursor:pointer;display:grid;place-items:center}
+  #ctl button.on{color:var(--blue)}
+  /* 下方卡片 */
+  #sheet{position:absolute;left:0;right:0;bottom:0;z-index:6;background:var(--bg);border-radius:18px 18px 0 0;
+    box-shadow:0 -2px 12px rgba(60,64,67,.25);padding:8px 16px 14px;transform:translateY(110%);transition:transform .25s cubic-bezier(.2,.8,.2,1);
+    max-height:62%;overflow:auto}
+  #sheet.on{transform:none}
+  @media (min-width:700px){#sheet{left:10px;right:auto;bottom:10px;width:380px;border-radius:18px}}
+  .grab{width:36px;height:4px;border-radius:2px;background:#dadce0;margin:0 auto 8px}
+  .x{position:absolute;right:10px;top:10px;border:0;background:#f1f3f4;width:30px;height:30px;border-radius:50%;cursor:pointer;font-size:14px;color:#555}
+  .pname{font-size:19px;font-weight:700;padding-right:36px;line-height:1.3}
+  .psub{color:var(--sub);font-size:13px;margin-top:2px;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+  .tag{display:inline-flex;align-items:center;gap:5px;font-size:12px;padding:2px 8px;border-radius:10px;font-weight:600}
+  .acts{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+  .btn{border:0;border-radius:20px;padding:8px 16px;font-size:14px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+  .btn.pri{background:var(--blue);color:#fff}
+  .btn.sec{background:#fff;color:var(--blue);box-shadow:inset 0 0 0 1px #dadce0}
+  .cls{margin-top:10px;padding:8px 10px;border-radius:12px;background:#f3f2ff;font-size:13px;color:#3d35c9}
+  .cls b{font-weight:700}
+  /* 路線 */
+  .od{display:grid;grid-template-columns:18px 1fr;gap:6px 10px;align-items:center;margin:4px 36px 0 0}
+  .od .m{width:12px;height:12px;border-radius:50%;justify-self:center}
+  .od select{width:100%;font-size:14px;padding:7px 8px;border-radius:10px;border:1px solid #dadce0;background:#fff;color:var(--txt);min-width:0}
+  .modes{display:flex;gap:6px;margin-top:10px}
+  .mode{flex:1;border:0;border-radius:12px;padding:7px 0;background:#f1f3f4;font-size:13px;cursor:pointer;color:var(--txt)}
+  .mode.on{background:#e8f0fe;color:var(--blue);font-weight:700}
+  .eta{margin-top:12px;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+  .eta .big{font-size:26px;font-weight:800;color:#188038}
+  .eta .meta{color:var(--sub);font-size:13px}
+  .warn{margin-top:8px;font-size:13px;padding:7px 10px;border-radius:10px}
+  .ok{background:#e6f4ea;color:#137333}.late{background:#fce8e6;color:#c5221f}.info{background:#f1f3f4;color:#444}
+  .hint{color:var(--sub);font-size:12px;margin-top:8px}
+  .me-dot{width:16px;height:16px;border-radius:50%;background:var(--blue);border:3px solid #fff;box-shadow:0 0 0 6px rgba(26,115,232,.22)}
+  .start-dot{width:14px;height:14px;border-radius:50%;background:#fff;border:4px solid #202124}
+  .maplibregl-ctrl-attrib{font-size:10px}
+</style>
+</head><body>
+<div id="app">
+  <div id="map"></div>
+  <div id="top">
+    <div class="search">
+      <span class="ic">🔍</span>
+      <input id="q" type="search" autocomplete="off">
+      <button id="qx" title="" style="display:none">✕</button>
+    </div>
+    <div id="results"></div>
+    <div class="chips" id="chips"></div>
+  </div>
+  <div id="ctl">
+    <button id="b3d" class="on">3D</button>
+    <button id="bnorth" title="">🧭</button>
+    <button id="bme" title="">◎</button>
+  </div>
+  <div id="sheet"><div class="grab"></div><button class="x" id="sx">✕</button><div id="sbody"></div></div>
+</div>
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="route.js?v=1"></script>
+<script>
+const CFG = (() => { try { return JSON.parse(decodeURIComponent(location.hash.slice(1))); } catch (e) { return {}; } })();
+CFG.s = CFG.s || {}; CFG.alias = CFG.alias || {}; CFG.lang = CFG.lang || "zh";
+const S = CFG.s;  // 介面文字（已依語言翻好）
+const CAT = {teach: "#6C63FF", lib: "#2C8BC9", food: "#E5486F", dorm: "#E08A1E", sport: "#2E9E6A", admin: "#12A4A4", other: "#8A8FA3"};
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+$("q").placeholder = S.search; $("bnorth").title = S.north; $("bme").title = S.locate; $("qx").title = S.clear;
+
+let D, P = {}, map, me = null, meMarker = null, startMarker = null, destMarker = null;
+let st = {dest: null, origin: null, mode: "walk", view: "none", cat: null};  // origin：null / "me" / 地點 id
+const name = p => CFG.lang === "zh" || !p.en ? p.zh : `${p.en} (${p.zh})`;
+const short = p => CFG.lang === "zh" || !p.en ? p.zh : p.en;
+
+function fail(text) { $("map").innerHTML = `<div class="msg">${esc(text)}</div>`; }
+if (!window.maplibregl) fail(S.noLib);
+else if (!(() => { try { const c = document.createElement("canvas"); return c.getContext("webgl2") || c.getContext("webgl"); } catch (e) { return null; } })()) fail(S.noGL);
+else fetch(CFG.data).then(r => r.json()).then(init).catch(() => fail(S.noData));
+
+// ---------- 初始化 ----------
+function init(data) {
+  D = data;
+  D.places.forEach(p => { P[p.id] = p; p.keys = (p.zh + " " + p.en + " " + (CFG.alias[p.zh] || []).join(" ")).toLowerCase(); });
+  buildGraph(D);
+  const b = D.bounds;
+  map = new maplibregl.Map({
+    container: "map", style: "https://tiles.openfreemap.org/styles/liberty",
+    center: [120.9930, 24.7925], zoom: 15.6, pitch: 55, bearing: -18, maxPitch: 70,
+    maxBounds: [[b[0] - .02, b[1] - .015], [b[2] + .02, b[3] + .015]], minZoom: 14, attributionControl: {compact: true},
+    dragRotate: true, touchPitch: true,
+  });
+  map.on("load", setupLayers);
+  map.on("error", e => { if (String(e?.error?.message || "").includes("style")) fail(S.noData); });
+  drawChips();
+}
+
+function colorExpr() {
+  const m = ["match", ["get", "c"]];
+  for (const [k, v] of Object.entries(CAT)) m.push(k, st.cat && st.cat !== k ? "#d9dbe3" : v);
+  m.push("nthu", "#d5d8e3", "#e6e6ea");
+  return m;
+}
+
+function setupLayers() {
+  for (const l of map.getStyle().layers) if (/building/.test(l.id)) map.removeLayer(l.id);  // 底圖的建築換成我們的
+  map.addSource("campus", {type: "geojson", data: {type: "Feature", geometry: {type: "Polygon", coordinates: D.campus}}});
+  map.addLayer({id: "campus-fill", type: "fill", source: "campus", paint: {"fill-color": "#6C63FF", "fill-opacity": .05}});
+  map.addLayer({id: "campus-line", type: "line", source: "campus", paint: {"line-color": "#6C63FF", "line-width": 1.5, "line-opacity": .45, "line-dasharray": [3, 2]}});
+  map.addSource("bld", {type: "geojson", data: D.buildings});
+  map.addLayer({id: "bld", type: "fill-extrusion", source: "bld", paint: {
+    "fill-extrusion-color": colorExpr(), "fill-extrusion-height": ["get", "h"], "fill-extrusion-opacity": .88}});
+  map.addLayer({id: "bld-sel", type: "fill-extrusion", source: "bld", filter: ["==", ["get", "id"], ""], paint: {
+    "fill-extrusion-color": "#FF6D00", "fill-extrusion-height": ["+", ["get", "h"], .5], "fill-extrusion-opacity": .95}});
+  map.addSource("route", {type: "geojson", data: {type: "FeatureCollection", features: []}});
+  map.addLayer({id: "route-case", type: "line", source: "route", layout: {"line-cap": "round", "line-join": "round"},
+    paint: {"line-color": "#fff", "line-width": 10}});
+  map.addLayer({id: "route", type: "line", source: "route", layout: {"line-cap": "round", "line-join": "round"},
+    paint: {"line-color": ["case", ["==", ["get", "mode"], "bike"], "#188038", "#1A73E8"], "line-width": 6}});
+  map.addSource("labels", {type: "geojson", data: {type: "FeatureCollection", features: D.places.map(p => ({type: "Feature",
+    properties: {id: p.id, t: short(p), c: p.cat, k: p.cat === "teach" || p.cat === "lib" || p.cat === "food" ? 0 : 1},
+    geometry: {type: "Point", coordinates: p.c}}))}});
+  map.addLayer({id: "labels", type: "symbol", source: "labels", minzoom: 15.2, layout: {
+    "text-field": ["get", "t"], "text-font": ["Noto Sans Bold"], "text-size": ["interpolate", ["linear"], ["zoom"], 15, 11, 18, 14],
+    "text-max-width": 7, "symbol-sort-key": ["get", "k"], "text-padding": 3},
+    paint: {"text-color": ["match", ["get", "c"], ...Object.entries(CAT).flat(), "#555"], "text-halo-color": "#fff", "text-halo-width": 1.6}});
+  map.on("click", "bld", e => { const id = e.features[0].properties.id; if (id) tapPlace(id); });
+  map.on("click", "labels", e => tapPlace(e.features[0].properties.id));
+  for (const l of ["bld", "labels"]) {
+    map.on("mouseenter", l, e => { if (e.features[0].properties.id) map.getCanvas().style.cursor = "pointer"; });
+    map.on("mouseleave", l, () => { map.getCanvas().style.cursor = ""; });
+  }
+  if (CFG.preset && P[CFG.preset.id]) { st.dest = CFG.preset.id; showPlace(st.dest, true); }
+}
+
+// ---------- 搜尋 ----------
+function search(text, cat) {
+  const q = text.trim().toLowerCase();
+  let list = D.places.filter(p => (!cat || p.cat === cat) && (!q || p.keys.includes(q)));
+  if (q) list.sort((a, b) => (a.keys.indexOf(q) - b.keys.indexOf(q)) || a.zh.length - b.zh.length);
+  return list.slice(0, cat && !q ? 60 : 12);
+}
+function showResults(list, extra = "") {
+  const box = $("results");
+  box.innerHTML = extra + (list.length ? list.map(p => `<div class="res" data-id="${p.id}"><i class="dot" style="background:${CAT[p.cat]}"></i>
+    <div>${esc(short(p))}${CFG.lang !== "zh" && p.en ? `<small>${esc(p.zh)}</small>` : ""}</div></div>`).join("")
+    : `<div class="res" style="cursor:default;color:#888">${esc(S.noMatch)}</div>`);
+  box.classList.add("on");
+  box.querySelectorAll(".res[data-id]").forEach(el => el.onclick = () => pickResult(el.dataset.id));
+}
+function hideResults() { $("results").classList.remove("on"); }
+function pickResult(id) {
+  hideResults(); $("q").blur();
+  tapPlace(id);
+}
+$("q").addEventListener("input", () => { $("qx").style.display = $("q").value ? "" : "none"; showResults(search($("q").value, st.cat)); });
+$("q").addEventListener("focus", () => { if ($("q").value || st.cat) showResults(search($("q").value, st.cat)); });
+$("q").addEventListener("keydown", e => { if (e.key === "Enter") { const r = search($("q").value, st.cat); if (r[0]) pickResult(r[0].id); } if (e.key === "Escape") hideResults(); });
+$("qx").onclick = () => { $("q").value = ""; $("qx").style.display = "none"; hideResults(); };
+
+function drawChips() {
+  const cats = [["teach", S.cTeach], ["lib", S.cLib], ["food", S.cFood], ["dorm", S.cDorm], ["sport", S.cSport], ["admin", S.cAdmin]];
+  $("chips").innerHTML = cats.map(([k, l]) => `<button class="chip" data-c="${k}"><i style="background:${CAT[k]}"></i>${esc(l)}</button>`).join("");
+  $("chips").querySelectorAll(".chip").forEach(b => b.onclick = () => {
+    st.cat = st.cat === b.dataset.c ? null : b.dataset.c;
+    $("chips").querySelectorAll(".chip").forEach(x => x.classList.toggle("on", x.dataset.c === st.cat));
+    if (map && map.getLayer("bld")) map.setPaintProperty("bld", "fill-extrusion-color", colorExpr());
+    if (map && map.getLayer("labels")) map.setFilter("labels", st.cat ? ["==", ["get", "c"], st.cat] : null);
+    if (st.cat) showResults(search($("q").value, st.cat)); else hideResults();
+  });
+}
+
+// ---------- 點選大樓 / 卡片 ----------
+function select(id) {
+  if (!map.getLayer("bld-sel")) return;
+  map.setFilter("bld-sel", ["==", ["get", "id"], id || ""]);
+  if (destMarker) { destMarker.remove(); destMarker = null; }
+  if (id) destMarker = new maplibregl.Marker({color: "#EA4335"}).setLngLat(P[id].c).addTo(map);
+}
+function tapPlace(id) {
+  if (st.view === "route" && pickingOrigin) { pickingOrigin = false; st.origin = id; showRoute(); return; }
+  st.dest = id;
+  if (st.view === "route") showRoute(); else showPlace(id);
+}
+let pickingOrigin = false;
+function classNote(id) {
+  const c = (CFG.classes || []).find(x => x.id === id);
+  return c ? `<div class="cls">📚 <b>${esc(c.when)}</b> ${esc(c.name)}${c.room ? " · " + esc(c.room) : ""}</div>` : "";
+}
+function openSheet(html) {
+  $("sbody").innerHTML = html; $("sheet").classList.add("on");
+  requestAnimationFrame(() => { $("ctl").style.bottom = (innerWidth >= 700 ? 22 : $("sheet").offsetHeight + 12) + "px"; });
+}
+function closeSheet() {
+  $("sheet").classList.remove("on"); $("ctl").style.bottom = "22px"; st.view = "none"; st.dest = null; pickingOrigin = false;
+  select(null); clearRoute();
+}
+$("sx").onclick = closeSheet;
+$("ctl").style.bottom = "22px";
+
+function showPlace(id, fromPreset = false) {
+  const p = P[id]; st.view = "place"; select(id);
+  map.easeTo({center: p.c, zoom: Math.max(map.getZoom(), 16.8), duration: 700, offset: [0, -60]});
+  const cl = CAT[p.cat];
+  openSheet(`<div class="pname">${esc(short(p))}</div>
+    <div class="psub">${CFG.lang !== "zh" && p.en ? esc(p.zh) + " · " : ""}<span class="tag" style="background:${cl}1f;color:${cl}">${esc(S["c" + p.cat[0].toUpperCase() + p.cat.slice(1)] || S.cOther)}</span>
+      ${p.lv > 1 ? `<span>${esc(S.floors.replace("{n}", p.lv))}</span>` : ""}</div>
+    ${classNote(id)}
+    <div class="acts"><button class="btn pri" id="go">➜ ${esc(S.directions)}</button>
+      <button class="btn sec" id="asStart">${esc(S.asStart)}</button></div>
+    ${fromPreset ? `<div class="hint">${esc(S.presetHint)}</div>` : ""}`);
+  $("go").onclick = () => { if (!st.origin) st.origin = me ? "me" : null; showRoute(true); };
+  $("asStart").onclick = () => { st.origin = id; st.dest = null; showRoute(); };
+}
+
+// ---------- 路線 ----------
+function clearRoute() {
+  if (map.getSource("route")) map.getSource("route").setData({type: "FeatureCollection", features: []});
+  if (startMarker) { startMarker.remove(); startMarker = null; }
+}
+function options(sel, withMe) {
+  const opts = [`<option value="">${esc(S.choose)}</option>`];
+  if (withMe) opts.push(`<option value="me" ${sel === "me" ? "selected" : ""}>📍 ${esc(S.myLoc)}</option>`);
+  const list = [...D.places].sort((a, b) => short(a).localeCompare(short(b), CFG.lang === "zh" ? "zh-Hant" : "en"));
+  for (const p of list) opts.push(`<option value="${p.id}" ${sel === p.id ? "selected" : ""}>${esc(name(p))}</option>`);
+  return opts.join("");
+}
+function showRoute(askLocation = false) {
+  st.view = "route";
+  if (askLocation && !st.origin) { locate(true); }
+  const r = computeRoute();
+  let res = "";
+  if (!st.dest) res = `<div class="warn info">${esc(S.pickDest)}</div>`;  // 點地圖上的大樓 = 換目的地
+  else if (!st.origin) res = `<div class="warn info">${esc(S.pickOrigin)}</div>`;
+  else if (r && r.err) res = `<div class="warn info">${esc(r.err)}</div>`;
+  else if (r) {
+    // 一律用台灣時間（UTC+8，瀏覽器在別的時區也對）；skew 是開發者調整過的測試時間
+    const TW = 8 * 3600000, now = Date.now() + (CFG.skew || 0), arrive = now + r.min * 60000;
+    const hm = ms => new Date(ms + TW).toISOString().slice(11, 16);
+    const c = (CFG.classes || []).find(x => x.id === st.dest && x.start);
+    let late = "";
+    if (c) {
+      const [h, m] = c.start.split(":").map(Number), day = Math.floor((now + TW) / 86400000) * 86400000;
+      const start = day + (h * 60 + m) * 60000 - TW, spare = Math.floor((start - arrive) / 60000);
+      if (start > now) late = spare >= 0
+        ? `<div class="warn ok">✓ ${esc(S.onTime.replace("{t}", c.start).replace("{n}", spare))}</div>`
+        : `<div class="warn late">⚠ ${esc(S.late.replace("{t}", c.start).replace("{n}", -spare))}</div>`;
+    }
+    res = `<div class="eta"><span class="big">${r.min < 1 ? "<1" : r.min} ${esc(S.min)}</span>
+      <span class="meta">${r.len >= 1000 ? (r.len / 1000).toFixed(1) + " km" : Math.round(r.len / 10) * 10 + " m"} · ${esc(S.arrive.replace("{t}", hm(arrive)))}</span></div>${late}
+      <div class="hint">${esc(st.mode === "walk" ? S.walkHint : S.bikeHint)}</div>`;
+  }
+  openSheet(`<div class="od">
+      <i class="m" style="background:#fff;border:3px solid #202124;box-sizing:border-box"></i><select id="so">${options(st.origin, true)}</select>
+      <i class="m" style="background:#EA4335"></i><select id="sd">${options(st.dest, false)}</select></div>
+    <div class="modes"><button class="mode ${st.mode === "walk" ? "on" : ""}" data-m="walk">🚶 ${esc(S.walk)}</button>
+      <button class="mode ${st.mode === "bike" ? "on" : ""}" data-m="bike">🚲 ${esc(S.bike)}</button>
+      <button class="mode" id="swap" style="flex:none;width:44px" title="${esc(S.swap)}">⇅</button></div>
+    ${res}`);
+  $("so").onchange = e => { st.origin = e.target.value || null; if (st.origin === "me" && !me) locate(true); showRoute(); };
+  $("sd").onchange = e => { st.dest = e.target.value || null; showRoute(); };
+  $("sbody").querySelectorAll(".mode[data-m]").forEach(b => b.onclick = () => { st.mode = b.dataset.m; showRoute(); });
+  $("swap").onclick = () => { if (st.origin === "me") return; [st.origin, st.dest] = [st.dest, st.origin]; showRoute(); };
+  pickingOrigin = !st.origin;
+  drawRoute(r);
+}
+function computeRoute() {
+  if (!st.dest || !st.origin) return null;
+  const d = P[st.dest];
+  if (st.origin === st.dest) return {err: S.same};
+  let sources, startPt;
+  if (st.origin === "me") {
+    if (!me) return {err: S.locating};
+    const [n, dist] = nearest(me);
+    if (dist > 1500) return {err: S.farAway};
+    sources = [[n, dist]]; startPt = me;
+  } else {
+    const o = P[st.origin]; sources = o.doors.map(n => [n, 0]); startPt = o.c;
+  }
+  const r = route(sources, d.doors, st.mode);
+  if (!r) return {err: S.noRoute};
+  const speed = st.mode === "walk" ? WALK : BIKE;
+  const min = Math.max(1, Math.round(r.cost / speed + (st.mode === "bike" ? 1 : 0)));  // 腳踏車加 1 分鐘停車
+  return {len: r.len, min, path: [startPt, ...r.path, d.c], startPt};
+}
+function drawRoute(r) {
+  clearRoute();
+  select(st.dest);
+  if (!r || r.err || !r.path) { if (st.dest) map.easeTo({center: P[st.dest].c, duration: 600}); return; }
+  map.getSource("route").setData({type: "Feature", properties: {mode: st.mode}, geometry: {type: "LineString", coordinates: r.path}});
+  if (st.origin !== "me") {
+    const el = document.createElement("div"); el.className = "start-dot";
+    startMarker = new maplibregl.Marker({element: el}).setLngLat(r.startPt).addTo(map);
+  }
+  const bb = r.path.reduce((b, p) => [[Math.min(b[0][0], p[0]), Math.min(b[0][1], p[1])], [Math.max(b[1][0], p[0]), Math.max(b[1][1], p[1])]],
+    [[180, 90], [-180, -90]]);
+  const sh = $("sheet").offsetHeight, wide = innerWidth >= 700;
+  map.fitBounds(bb, {padding: {top: 120, bottom: wide ? 40 : sh + 30, left: wide ? 410 : 40, right: 60}, maxZoom: 18, duration: 800});
+}
+
+// ---------- 定位 ----------
+function locate(forRoute = false) {
+  if (!navigator.geolocation) { if (forRoute) toastNoLoc(); return; }
+  $("bme").classList.add("on");
+  navigator.geolocation.getCurrentPosition(pos => {
+    me = [pos.coords.longitude, pos.coords.latitude];
+    if (!meMarker) { const el = document.createElement("div"); el.className = "me-dot"; meMarker = new maplibregl.Marker({element: el}); }
+    meMarker.setLngLat(me).addTo(map);
+    if (forRoute && !st.origin) st.origin = "me";
+    if (st.view === "route") showRoute(); else map.easeTo({center: me, zoom: Math.max(map.getZoom(), 16.5), duration: 700});
+  }, () => { $("bme").classList.remove("on"); if (forRoute) toastNoLoc(); }, {enableHighAccuracy: true, timeout: 10000, maximumAge: 30000});
+}
+function toastNoLoc() { if (st.origin === "me") st.origin = null; if (st.view === "route") showRoute(); }
+$("bme").onclick = () => locate(false);
+$("b3d").onclick = () => {
+  const flat = map.getPitch() > 5;
+  map.easeTo({pitch: flat ? 0 : 55, duration: 600}); $("b3d").textContent = flat ? "2D" : "3D"; $("b3d").classList.toggle("on", !flat);
+};
+$("bnorth").onclick = () => map.easeTo({bearing: 0, duration: 600});
+document.addEventListener("click", e => { if (!e.target.closest("#top")) hideResults(); });
+</script>
+</body></html>

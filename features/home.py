@@ -1,35 +1,56 @@
 """🏠 首頁：整合各功能的摘要。
 
-版面：問候 → 四格速覽（課程 / 公車 / 考試 / 餐廳）→ 2×2 等高卡片。
+版面：問候（右邊是「下一堂課」小卡：倒數、GPS 路程、依緊迫程度變色，見 static/maps/next_class.html）→ 四格速覽（課程 / 公車 / 考試 / 餐廳）→ 2×2 等高卡片。
 每一格都可以點：卡片上蓋一顆透明按鈕，按了用 st.switch_page 跳到對應頁面（考試卡片會展開「即將到來的清單」，
 營業中餐廳的每一列會跳到該餐廳）。
 """
 from __future__ import annotations
 
+import json
 import random
+import urllib.parse
 from datetime import datetime
 
 import streamlit as st
+import streamlit.components.v1 as components
 
-from config import app_title, now_tw
+from config import TZ, app_title, now_tw
 from core.auth import username
-from core.i18n import fmt_day, is_en, t, tr, weekday
+from core.devtools import skew_ms
+from core.i18n import fmt_day, is_en, lang, t, tr, weekday
 from core.icons import icon
 from core.nav import goto
 from core.ui import badge, card, empty, esc, hero, html
 from features.base import Feature
+from features.campus_map import CAMPUS_FILE, room_place
 from features.bus_schedule import (eta_text, focus_short, focus_routes, get_directions, get_focus, get_next_buses,
                                    load_bus_data, mark_html, route_color, route_dir_label)
 from features.exam_reminder import (WARN_DAYS, countdown_text, course_html, exam_datetime, get_upcoming_exams,
                                     kind_badge, kind_name, links_html, when_html)
-from features.restaurants import all_restaurants, load_data as load_food, my_restaurants, status
+from features.restaurants import all_restaurants, load_data as load_food, my_restaurants, place_name, status
 from features.school_calendar import marquee_html
 from features.timetable import to_min, today_classes
 
 FOOD_ROWS = 6  # 首頁最多列幾間營業中的餐廳
+NEXT_FILE = CAMPUS_FILE.with_name("next_class.html")
+NEXT_URL = "app/static/maps/next_class.html"
+NEXT_H = 112  # 小卡高度（px）
 
 # 只在首頁注入：四格速覽與等高格線的樣式（動態背景在 core/ui.py，所有分頁共用）。
 HOME_CSS = """<style>
+/* Hero 右邊的「下一堂課」小卡（iframe）：寬螢幕疊在 Hero 右側；手機放在 Hero 底部 */
+.st-key-home_hero{position:relative;gap:0!important}
+.st-key-home_hero .hero{min-height:132px;padding-right:calc(min(300px,38%) + 36px)}
+.st-key-home_hero :is([data-testid="stElementContainer"],.element-container):has(iframe){position:absolute!important;z-index:2;
+  right:18px;top:10px;width:min(300px,38%)!important;height:112px;margin:0!important}
+.st-key-home_hero iframe{display:block;width:100%!important;border:0!important;border-radius:16px;box-shadow:0 6px 16px rgba(20,10,80,.18);
+  animation:popIn .45s var(--ease) .1s both}
+.st-key-nthu_hero_map{display:none!important}
+@media (max-width:640px){
+  .st-key-home_hero .hero{padding-right:20px;padding-bottom:148px;align-items:flex-start}
+  .st-key-home_hero :is([data-testid="stElementContainer"],.element-container):has(iframe){left:14px;right:14px;top:auto;bottom:22px;width:auto!important}
+}
+
 /* 卡片陰影 */
 .home .card,.stat{box-shadow:0 6px 22px rgba(30,20,90,.07)}
 
@@ -169,6 +190,54 @@ def open_food(now: datetime) -> tuple[list[tuple[dict, dict]], int]:
 
 
 # ---------- 四格速覽 ----------
+def next_class_cfg(now: datetime) -> dict | None:
+    """Hero 小卡的設定：今天下一堂還沒開始的課；沒有的話，最後一堂正在上的課；都沒有回傳 None。"""
+    items = today_classes(now)
+    cur = now.hour * 60 + now.minute
+    upcoming = next(((s, c) for s, c in items if to_min(s["start"]) > cur), None)
+    live = next(((s, c) for s, c in items if to_min(s["start"]) <= cur < to_min(s["end"])), None)
+    pick = upcoming or live
+    if pick is None:
+        return None
+    s, c = pick
+
+    def ms(hhmm: str) -> int:  # 今天台灣時間 hh:mm → epoch 毫秒（瀏覽器在別的時區也算得對）
+        h, m = map(int, hhmm.split(":"))
+        return int(now.replace(hour=h, minute=m, second=0, microsecond=0, tzinfo=TZ).timestamp() * 1000)
+
+    pid = room_place(s.get("room", ""))
+    cls = {"name": c["name"], "room": s.get("room", ""), "hhmm": s["start"], "start": ms(s["start"]),
+           "end": ms(s["end"]), "live": upcoming is None, "id": pid if pid and pid != "off" else None}
+    zh_en = {
+        "next": ("下一堂 {t}", "Next class {t}"), "min": ("分", "min"), "hr": ("小時", "h"),
+        "relaxed": ("時間充裕", "Plenty of time"), "soon": ("該準備出發", "Get ready to go"),
+        "hurry": ("快出發！", "Leave now!"), "late": ("會晚 {n} 分", "{n} min late"),
+        "walkMin": ("走路 {n} 分", "{n} min walk"), "locBtn": ("算路程", "Distance"),
+        "locating": ("定位中…", "Locating…"), "far": ("不在校園附近", "Not near campus"),
+        "noLoc": ("無法取得位置", "Location unavailable"),
+        "noPlace": ("南大校區" if pid == "off" else "地圖上找不到教室", "Nanda campus" if pid == "off" else "Room not on map"),
+        "inClass": ("上課中", "In class"), "liveTag": ("最後一堂", "Last class"), "untilEnd": ("後下課", "until it ends"),
+        "open": ("在校園地圖看路線", "See the route on the campus map"),
+    }
+    return {"cls": cls, "s": {k: t(zh, en) for k, (zh, en) in zh_en.items()},
+            "skew": skew_ms(), "data": f"campus.json?v={int(CAMPUS_FILE.stat().st_mtime)}" if CAMPUS_FILE.exists() else "", "lang": lang()}
+
+
+def hero_with_next(now: datetime, title: str, subtitle: str) -> None:
+    """首頁 Hero；今天還有課時，右邊疊一張即時的「下一堂課」小卡。"""
+    cfg = next_class_cfg(now) if NEXT_FILE.exists() else None
+    if cfg is None:
+        hero(title, subtitle, "home")
+        return
+    with st.container(key="home_hero"):
+        hero(title, subtitle, "home")
+        ver = int(NEXT_FILE.stat().st_mtime)
+        # 設定放在 # 後面；同一堂課的網址不變 → 重新整理頁面時 iframe 不會重載，倒數由小卡自己每 20 秒更新
+        components.iframe(f"{NEXT_URL}?v={ver}#{urllib.parse.quote(json.dumps(cfg, ensure_ascii=False))}", height=NEXT_H)
+        if st.button(t("在校園地圖看路線", "See the route on the campus map"), key="nthu_hero_map"):  # 小卡被點時由 iframe 代按
+            goto("map")
+
+
 def stat(ico: str, color: str, label: str, value: str, sub: str) -> str:
     return (f'<div class="stat"><i class="bar" style="background:{color}"></i>'
             f'<div class="ic" style="background:color-mix(in srgb,{color} 16%,transparent);'
@@ -287,7 +356,7 @@ def _food_row(r: dict, s: dict, last: bool) -> str:
         tag = badge(t("快打烊", "Closing soon"), "#E5486F", live=True) + " " if s["key"] == "closing" else ""
         right = f'{tag}{t("至", "until")} {esc(s.get("end") or "")}'
     return (f'<div class="row" {"style=border-bottom:none" if last else ""}><span class="t">{esc(r["name"])}'
-            f'<span class="muted">　{esc(r.get("building", ""))}</span></span>'
+            f'<span class="muted">　{esc(place_name(r.get("building", "")))}</span></span>'
             f'<span class="e">{right}</span></div>')
 
 
@@ -325,7 +394,7 @@ def render() -> None:
     now = now_tw()
     html(HOME_CSS.replace("\n", ""))  # 壓成一行：多行時 Markdown 會把 [class*=…] 的 * 當成格式，CSS 變成文字
     name = username(st.session_state.get("auth_uid"))
-    hero(greeting(now, name), f"{fmt_day(now, year=True)}　{now:%H:%M}　·　{app_title()}", "home")
+    hero_with_next(now, greeting(now, name), f"{fmt_day(now, year=True)}　{now:%H:%M}　·　{app_title()}")
     mq = marquee_html(now.date())  # 學校行事曆接下來的一個事件；API 與暫存都沒有資料時不顯示
     if mq:
         _linked("hl_cal", mq, "school-calendar", t("前往學校行事曆", "Open School Calendar"))

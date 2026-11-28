@@ -229,3 +229,6 @@ data/api_cache/
 data/sports_cache/
 logs/
 public_url.txt
+
+# 校園地圖產生器的 OpenStreetMap 下載快取（tools/build_campus_map.py）
+tools/.osm_cache/

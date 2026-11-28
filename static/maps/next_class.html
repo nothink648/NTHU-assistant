@@ -1,0 +1,130 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Next class</title>
+<!-- 首頁 Hero 右邊的「下一堂課」小卡（features/home.py 用 components.iframe 嵌入，設定放在網址 # 後面）：
+     倒數上課時間、用 GPS 算走到教室大樓的路程，依「剩餘時間 − 走路時間」用顏色表示緊迫程度。 -->
+<style>
+:root{--bg:#1E9E62;--fg:#fff}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:transparent;overflow:hidden;font-family:"Segoe UI","Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif}
+#card{position:relative;height:100%;display:flex;flex-direction:column;justify-content:center;gap:3px;padding:10px 14px;border-radius:16px;
+  color:var(--fg);background:linear-gradient(135deg,var(--bg),color-mix(in srgb,var(--bg) 72%,#000));cursor:pointer;
+  box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.35);transition:background .6s ease}
+#card:hover{filter:brightness(1.06)}
+#card.pulse::after{content:"";position:absolute;inset:0;border-radius:16px;pointer-events:none;animation:ring 1.6s ease-out infinite}
+@keyframes ring{from{box-shadow:inset 0 0 0 0 rgba(255,255,255,.75)}to{box-shadow:inset 0 0 0 12px rgba(255,255,255,0)}}
+@media (prefers-reduced-motion:reduce){#card.pulse::after{animation:none}}
+.top{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;opacity:.95;white-space:nowrap}
+.pill{flex:none;padding:2px 8px;border-radius:99px;background:rgba(255,255,255,.24);font-weight:700;font-size:11.5px}
+.name{font-weight:700;font-size:15px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.name small{font-weight:500;opacity:.85;font-size:12px}
+.row{display:flex;align-items:baseline;justify-content:space-between;gap:10px;white-space:nowrap}
+.big{font-size:24px;font-weight:800;letter-spacing:.3px;line-height:1.1}
+.big small{font-size:13px;font-weight:600;margin-left:2px}
+.dist{font-size:12.5px;text-align:right;overflow:hidden;text-overflow:ellipsis}
+.dist b{font-size:14px}
+button.loc{font:inherit;font-size:12px;font-weight:700;color:var(--fg);background:rgba(255,255,255,.22);border:1px solid rgba(255,255,255,.45);
+  border-radius:99px;padding:3px 10px;cursor:pointer}
+button.loc:hover{background:rgba(255,255,255,.32)}
+</style></head>
+<body>
+<div id="card" role="button" tabindex="0"></div>
+<script src="route.js?v=1"></script>
+<script>
+const CFG = (() => { try { return JSON.parse(decodeURIComponent(location.hash.slice(1))); } catch (e) { return {}; } })();
+const S = CFG.s || {}, C = CFG.cls || {};
+const $card = document.getElementById("card");
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+const fill = (tpl, o) => String(tpl || "").replace(/\{(\w+)\}/g, (_, k) => o[k] ?? "");
+// 緊迫程度：slack = 距離上課的分鐘數 − 走路分鐘數（不知道路程時只看剩餘時間）
+const LEVELS = [  // [slack 下限, 顏色, 文字 key, 閃爍]
+  [15, "#1E9E62", "relaxed", false],
+  [5, "#D98200", "soon", false],
+  [0, "#E5484D", "hurry", true],
+  [-Infinity, "#B42318", "late", true],
+];
+let place = null, walk = null, locState = "idle";  // locState：idle / asking / ok / far / denied / none
+
+function mins(ms) { return Math.ceil(ms / 60000); }
+function dur(m) {
+  if (m < 60) return `${m}<small>${esc(S.min)}</small>`;
+  const h = Math.floor(m / 60), r = m % 60;
+  return `${h}<small>${esc(S.hr)}</small>` + (r ? ` ${r}<small>${esc(S.min)}</small>` : "");
+}
+function distHtml() {
+  if (C.live) return "";
+  if (!C.id) return esc(S.noPlace);
+  if (locState === "ok" && walk) {
+    const m = walk.len >= 1000 ? `${(walk.len / 1000).toFixed(1)} km` : `${Math.round(walk.len / 10) * 10} m`;
+    return `🚶 <b>${m}</b> · ${esc(fill(S.walkMin, {n: walk.min}))}`;
+  }
+  if (locState === "asking") return esc(S.locating);
+  if (locState === "far") return esc(S.far);
+  if (locState === "denied" || locState === "none") return esc(S.noLoc);
+  return `<button class="loc" id="loc">📍 ${esc(S.locBtn)}</button>`;
+}
+function render() {
+  const now = Date.now() + (CFG.skew || 0);  // skew：開發者調整過的測試時間
+  let level, top, big;
+  if (C.live) {  // 最後一堂正在上：顯示離下課多久
+    const left = Math.max(0, mins(C.end - now));
+    document.documentElement.style.setProperty("--bg", "#2C8BC9");
+    $card.classList.remove("pulse");
+    top = `<span>${esc(S.inClass)}</span><span class="pill">${esc(S.liveTag)}</span>`;
+    big = `<span class="big">${dur(left)}</span><span class="dist">${esc(S.untilEnd)}</span>`;
+  } else {
+    const left = mins(C.start - now);
+    if (left < 0) { $card.style.display = "none"; return; }  // 已經開始上課：等下次頁面更新換下一堂
+    const slack = left - (walk && locState === "ok" ? walk.min : 0);
+    level = LEVELS.find(l => slack >= l[0]);
+    document.documentElement.style.setProperty("--bg", level[1]);
+    $card.classList.toggle("pulse", level[3]);
+    const status = level[2] === "late" ? fill(S.late, {n: -slack}) : S[level[2]];
+    top = `<span>${esc(fill(S.next, {t: C.hhmm}))}</span><span class="pill">${esc(status)}</span>`;
+    big = `<span class="big">${dur(left)}</span><span class="dist">${distHtml()}</span>`;
+  }
+  const room = C.room ? ` <small>· ${esc(C.room)}</small>` : "";
+  $card.innerHTML = `<div class="top">${top}</div><div class="name">${esc(C.name)}${room}</div><div class="row">${big}</div>`;
+  const b = document.getElementById("loc");
+  if (b) b.onclick = e => { e.stopPropagation(); locate(); };
+  $card.title = S.open;
+}
+
+// ---------- 定位與路程 ----------
+let dataP = null;
+function data() { return dataP = dataP || fetch(CFG.data).then(r => r.json()).then(D => { buildGraph(D); return D; }); }
+function locate() {
+  if (!navigator.geolocation) { locState = "none"; render(); return; }
+  if (locState !== "ok") { locState = "asking"; render(); }
+  navigator.geolocation.getCurrentPosition(async pos => {
+    try {
+      const D = await data();
+      place = place || D.places.find(p => p.id === C.id);
+      const me = [pos.coords.longitude, pos.coords.latitude];
+      const [n, d] = nearest(me);
+      if (!place || d > 1500) { locState = "far"; walk = null; render(); return; }
+      const r = route([[n, d]], place.doors, "walk");
+      if (!r) { locState = "far"; walk = null; render(); return; }
+      walk = {len: r.len, min: Math.max(1, Math.round(r.cost / WALK))};
+      locState = "ok";
+    } catch (e) { locState = "none"; }
+    render();
+  }, () => { locState = "denied"; walk = null; render(); }, {enableHighAccuracy: true, timeout: 12000, maximumAge: 60000});
+}
+
+// 點小卡 → 外層頁面藏起來的按鈕（features/home.py，key=nthu_hero_map）→ 切到校園地圖（同網域，可以直接點）
+function openMap() { try { parent.document.querySelector(".st-key-nthu_hero_map button").click(); } catch (e) { /* 不在 Streamlit 裡 */ } }
+$card.onclick = openMap;
+$card.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openMap(); } };
+
+if (C.name) {
+  render();
+  setInterval(render, 20000);
+  // 已經允許過定位就自動算路程（不會跳出詢問）；否則等使用者按「算路程」
+  if (C.id && !C.live && navigator.permissions) {
+    navigator.permissions.query({name: "geolocation"}).then(p => { if (p.state === "granted") locate(); }).catch(() => {});
+  }
+  setInterval(() => { if (locState === "ok") locate(); }, 120000);  // 每 2 分鐘更新位置
+} else $card.style.display = "none";
+</script>
+</body></html>

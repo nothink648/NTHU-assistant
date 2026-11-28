@@ -17,9 +17,23 @@ if hasattr(time, "tzset"):
     time.tzset()
 
 
+DEV_OFFSET_KEY = "dev_time_offset"  # 開發者測試用的時間偏移（秒，存在 session_state；見 core/devtools.py）
+
+
+def time_offset() -> float:
+    """這個 session 的測試時間偏移（秒）；沒調整、或不在 Streamlit 執行中時是 0。"""
+    try:
+        from streamlit.runtime.scriptrunner import get_script_run_ctx  # 延遲 import：config 不依賴 streamlit
+        ctx = get_script_run_ctx(suppress_warning=True)
+        return float(ctx.session_state[DEV_OFFSET_KEY]) if ctx and DEV_OFFSET_KEY in ctx.session_state else 0.0
+    except Exception:
+        return 0.0
+
+
 def now_tw() -> datetime:
-    """現在的台灣時間（不帶時區資訊，方便跟資料檔裡存的時間直接比較）。取代 datetime.now()。"""
-    return datetime.now(TZ).replace(tzinfo=None)
+    """現在的台灣時間（不帶時區資訊，方便跟資料檔裡存的時間直接比較）。取代 datetime.now()。
+    開發者用 Alt+Shift+T 調整過時間時，會加上那個偏移。"""
+    return datetime.now(TZ).replace(tzinfo=None) + timedelta(seconds=time_offset())
 
 
 def today_tw() -> date:
