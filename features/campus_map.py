@@ -12,12 +12,11 @@ import urllib.parse
 from pathlib import Path
 
 import streamlit as st
-import streamlit.components.v1 as components
 
 from config import now_tw
 from core.devtools import skew_ms
 from core.i18n import is_en, lang, t, tr
-from core.ui import hero
+from core.ui import hero, static_page
 from features.base import Feature
 from features.timetable import to_min, today_classes
 
@@ -26,7 +25,7 @@ ROADS_FILE = Path(__file__).resolve().parent.parent / "static" / "maps" / "campu
 ROADS_URL = "app/static/maps/campus_roads.jpg"  # 相對網址（開頭不加 /，Streamlit Cloud 才找得到）；需 config.toml 開 enableStaticServing
 CAMPUS_FILE = Path(__file__).resolve().parent.parent / "static" / "maps" / "campus.json"
 VIEW_FILE = CAMPUS_FILE.with_name("campus_map.html")
-VIEW_URL = "app/static/maps/campus_map.html"  # 用獨立網址（不用 components.html 的 srcdoc：MapLibre 在 srcdoc 裡圖磚會卡住）
+VIEW_URL = "app/static/maps/campus_map.html"  # 用獨立網址（不用 HTML 字串的 srcdoc：MapLibre 在 srcdoc 裡圖磚會卡住）
 # 課表教室代碼（catalog 的「綜二203」、自己輸入的「台達館105」）→ 地圖上的大樓（campus.json 的中文名稱）
 ROOM_ALIASES = {
     "竹師教育學院大樓": ["教院", "竹師", "教育學院"],
@@ -62,6 +61,7 @@ ROOM_ALIASES = {
     "水木生活中心": ["水木"],
     "創新育成中心 2": ["育成"],
 }
+NAV_KEY = "map_nav_cur"  # 目前要導航過去的大樓 id（見 interactive_map）
 OFF_MAP = ("南大", "南")  # 南大校區不在這張地圖上
 SIZES = {"小": 480, "中": 650, "大": 850}  # 視窗高度（px）
 SIZES_EN = {"小": "Small", "中": "Medium", "大": "Large"}
@@ -205,6 +205,8 @@ def map_strings() -> dict[str, str]:
                      "Getting your location… (allow location access in the browser)"),
         "farAway": ("你目前不在校園附近，請改選一棟大樓當起點。", "You're not near campus. Choose a building as the start instead."),
         "noRoute": ("找不到路線", "No route found"),
+        "navHint": ("正在用你目前的位置導航；也可以在上面改選起點。",
+                    "Directions from your current location; you can change the start above."),
     }
     return {k: t(zh, en) for k, (zh, en) in zh_en.items()}
 
@@ -237,11 +239,17 @@ def interactive_map(height: int) -> None:
     if off:
         st.info(t(f"{'、'.join(off)} 在南大校區，不在這張地圖上，可以看「公車班表」的南大校區路線。",
                   f"{', '.join(off)}: on the Nanda campus, which isn't on this map. See the Nanda shuttle in Bus schedule."))
+    # 從別的頁面（例如體育場館）帶著目的地過來：直接開始導航。留在這頁的期間（換視窗大小等）都保留，
+    # 離開地圖頁時由 app.py 清掉
+    ss = st.session_state
+    if "map_nav" in ss:
+        ss[NAV_KEY] = ss.pop("map_nav")
+    nav = ss.get(NAV_KEY) if ss.get(NAV_KEY) in places().values() else None
     cfg = {"lang": lang() if is_en() else "zh", "s": map_strings(), "alias": ROOM_ALIASES, "classes": classes,
-           "preset": nxt, "skew": skew_ms(), "data": f"campus.json?v={int(CAMPUS_FILE.stat().st_mtime)}"}
+           "preset": None if nav else nxt, "nav": nav, "skew": skew_ms(), "data": f"campus.json?v={int(CAMPUS_FILE.stat().st_mtime)}"}
     ver = int(max(CAMPUS_FILE.stat().st_mtime, VIEW_FILE.stat().st_mtime))
     # 設定放在 # 後面（不會送到伺服器）；語言或課表改變時網址跟著變，iframe 會重新載入
-    components.iframe(f"{VIEW_URL}?v={ver}#{urllib.parse.quote(json.dumps(cfg, ensure_ascii=False))}", height=height)
+    static_page(f"{VIEW_URL}?v={ver}#{urllib.parse.quote(json.dumps(cfg, ensure_ascii=False))}", height=height)
     st.caption(t("地圖資料 © OpenStreetMap 貢獻者，底圖 OpenFreeMap。時間為估算，實際依步行速度與路況而定。",
                  "Map data © OpenStreetMap contributors, base map by OpenFreeMap. Times are estimates."))
 
@@ -261,7 +269,7 @@ def render() -> None:
 
     with tab_3d:
         st.link_button(t("↗ 在新分頁開啟 3D 導覽", "↗ Open the 3D tour in a new tab"), MAP_URL)
-        components.iframe(MAP_URL, height=SIZES[size], scrolling=False)
+        st.iframe(MAP_URL, height=SIZES[size])
         st.caption(t("地圖由國立清華大學 3D 校園導覽提供。若視窗內無法載入，請改用「在新分頁開啟」。",
                      "Map by the NTHU 3D campus guide. If it doesn't load here, open it in a new tab."))
 
@@ -274,7 +282,7 @@ def render() -> None:
             if is_en():
                 for zh, en in VIEWER_EN.items():
                     viewer = viewer.replace(zh, tr(en))
-            components.html(viewer, height=SIZES[size])
+            st.iframe(viewer, height=SIZES[size])
             st.caption(t("清華校園道路圖：各道路行經的館舍（校園規劃組、駐警隊製，113.12.30 更新底圖）。",
                          "NTHU campus road map: buildings along each road (by Campus Planning and Campus Police, base map updated 2024-12-30)."))
 

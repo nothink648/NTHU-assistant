@@ -6,6 +6,7 @@
 - 同時相容 Streamlit 1.37（Anaconda）與新版（1.5x+）的 DOM 結構。
 """
 import html as _html
+import json as _json
 
 import streamlit as st
 
@@ -280,6 +281,16 @@ def inject_css(extra: str = "") -> None:
 
 def html(markup: str) -> None:
     st.markdown(markup, unsafe_allow_html=True)
+
+
+def static_page(url: str, height: int) -> None:
+    """嵌入站內靜態頁（例如 app/static/maps/xxx.html?v=..#設定）。
+
+    st.iframe 只把 / 開頭的字串當網址，但 Streamlit Cloud 要用相對網址才找得到 static 檔，
+    所以先放一個小 srcdoc，再依外層頁面的網址換成真正的頁面（同網域，可以操作外層頁面）。
+    """
+    js = "location.replace(new URL(%s, parent.document.baseURI).href)" % _json.dumps(url)
+    st.iframe(f"<script>{js}</script>", height=height)
 
 
 def fab_css(key: str, ico: str, level: int = 0) -> str:

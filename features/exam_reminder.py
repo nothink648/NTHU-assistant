@@ -303,16 +303,16 @@ def _calendar(timetable: dict, courses: dict, course_opts: list[str], course_fmt
     with st.container(border=True, key="exam_cal"):  # 整個月曆放在同一個方框
         c1, c2, c3, c4, c5 = st.columns([0.7, 3, 1, 0.7, 2.4], vertical_alignment="center")
         arrow = has("arrow-up")  # 用 arrow-up 圖示轉向當左右箭頭（CSS 畫上），沒有圖時用文字箭頭
-        c1.button("​" if arrow else "‹", key="cal_prev", on_click=_shift_month, args=(-1,), use_container_width=True,
+        c1.button("​" if arrow else "‹", key="cal_prev", on_click=_shift_month, args=(-1,), width="stretch",
                   help=t("上個月", "Previous month"))
         n_month = sum(1 for d in by_day if (d.year, d.month) == (y, m) for _ in by_day[d])
         c2.markdown(f'<div class="cal-title">{month_year(y, m)}<small>{t(f"本月 {n_month} 項", f"{n_month} this month")}</small></div>',
                     unsafe_allow_html=True)
-        c3.button(t("今天", "Today"), key="cal_today", on_click=_this_month, use_container_width=True)
-        c4.button("​" if arrow else "›", key="cal_next", on_click=_shift_month, args=(1,), use_container_width=True,
+        c3.button(t("今天", "Today"), key="cal_today", on_click=_this_month, width="stretch")
+        c4.button("​" if arrow else "›", key="cal_next", on_click=_shift_month, args=(1,), width="stretch",
                   help=t("下個月", "Next month"))
         if c5.button(label("add", t("新增考試或作業", "Add exam or homework")), type="primary", key="cal_add",
-                     use_container_width=True):
+                     width="stretch"):
             _open_add(now.date(), courses, course_opts, course_fmt, title=t("新增考試或作業", "Add exam or homework"))
         st.caption(t("點日期可在那天新增考試或作業；點月曆上的項目可查看完整資訊、修改或刪除。",
                      "Click a day to add an exam or homework on it; click an item to see all details, edit or delete it."))
@@ -328,7 +328,7 @@ def _calendar(timetable: dict, courses: dict, course_opts: list[str], course_fmt
             for col, d in zip(cols, week):
                 state = "t" if d == today else ("o" if d.month != m else "n")
                 with col.container(key=f"cal_c_{state}_{d.isoformat()}"):
-                    if st.button(str(d.day), key=f"cal_d_{state}_{d.isoformat()}", use_container_width=True,
+                    if st.button(str(d.day), key=f"cal_d_{state}_{d.isoformat()}", width="stretch",
                                  help=t(f"在 {fmt_day(d)} 新增", f"Add on {fmt_day(d)}")):
                         _open_add(d, courses, course_opts, course_fmt)
                     for e in by_day.get(d, []):
@@ -337,7 +337,7 @@ def _calendar(timetable: dict, courses: dict, course_opts: list[str], course_fmt
                         color = colors.get(e.get("course_id"))
                         if color:
                             rules.append(f".st-key-{key} button{{border-left-color:{color}!important}}")
-                        if st.button(_chip_label(e, courses), key=key, use_container_width=True):
+                        if st.button(_chip_label(e, courses), key=key, width="stretch"):
                             _open_detail(e, timetable, course_opts, course_fmt)
         if rules:
             html("<style>" + "".join(rules) + "</style>")
@@ -470,10 +470,10 @@ def _manage(exam: dict, course_opts: list[str], course_fmt, kp: str = "") -> Non
                           " ".join(exam.get("links") or []), placeholder="https://eeclass.nthu.edu.tw/...",
                           key=f"{kp}ed_links_{eid}")
         st.form_submit_button(label("save", t("儲存修改", "Save changes")), type="primary", on_click=_save_edit,
-                              args=(exam, kp), use_container_width=True, key=f"save_exam_{kp}{eid}")
+                              args=(exam, kp), width="stretch", key=f"save_exam_{kp}{eid}")
 
     st.button(label("trash", t(f"刪除這項{name}", f"Delete this {name.lower()}")), key=f"del_{kp}{eid}", on_click=_delete,
-              args=(exam,), use_container_width=True)
+              args=(exam,), width="stretch")
 
 
 def _save_edit(exam: dict, kp: str = "") -> None:

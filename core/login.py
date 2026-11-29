@@ -56,7 +56,7 @@ def render_login() -> None:
                 remember = st.checkbox(t(f"保持登入（{auth.REMEMBER_DAYS} 天）", f"Keep me signed in ({auth.REMEMBER_DAYS} days)"), value=True,
                                        help=t("重新整理頁面也不用再登入；在公用電腦上請取消勾選",
                                               "Stay signed in after refreshing; uncheck on shared computers"))
-                if st.form_submit_button(t("登入", "Sign in"), type="primary", use_container_width=True):
+                if st.form_submit_button(t("登入", "Sign in"), type="primary", width="stretch"):
                     uid = auth.authenticate(name, pw)
                     if uid:
                         auth.login(uid, remember)
@@ -69,7 +69,7 @@ def render_login() -> None:
                 pw = st.text_input(t("密碼", "Password"), type="password", key="rg_pw",
                                    help=t(f"至少 {auth.MIN_PASSWORD} 個字元", f"At least {auth.MIN_PASSWORD} characters"))
                 pw2 = st.text_input(t("再輸入一次密碼", "Confirm password"), type="password", key="rg_pw2")
-                if st.form_submit_button(t("建立帳號並登入", "Create account and sign in"), type="primary", use_container_width=True):
+                if st.form_submit_button(t("建立帳號並登入", "Create account and sign in"), type="primary", width="stretch"):
                     uid, msg = auth.register(name, pw, pw2)
                     if uid:
                         auth.login(uid, remember=True)
@@ -95,7 +95,7 @@ def render_account(uid: str) -> None:
         if "acct_flash" in st.session_state:
             st.toast(st.session_state.pop("acct_flash"), icon=":material/check_box:")
         out = t("登出", "Sign out")
-        if st.button(out if has("logout") else "🚪 " + out, use_container_width=True, key="logout_btn"):
+        if st.button(out if has("logout") else "🚪 " + out, width="stretch", key="logout_btn"):
             auth.logout()
             st.session_state.auth_flash = t("已登出", "Signed out")
             st.rerun()
@@ -114,15 +114,15 @@ def _account_settings(uid: str, name: str) -> None:
     html(f'<div class="acct-h">{icon("person") or "👤"} {t("帳號名稱", "Username")}</div>')
     if editing != "name":
         st.button(label("edit", t("修改帳號名稱", "Change username")), key="acct_edit_name",
-                  on_click=_set_edit, args=("name",), use_container_width=True)
+                  on_click=_set_edit, args=("name",), width="stretch")
     else:
         with st.form("chname", clear_on_submit=True, border=False):
             new_name = st.text_input(t("新帳號名稱", "New username"), placeholder=name, key="chname_new",
                                      help=t("2–20 個字，可用中文、英文、數字或底線", "2–20 characters: Chinese, letters, digits or underscores"))
             pw = st.text_input(t("目前密碼", "Current password"), type="password", key="chname_pw")
             c1, c2 = st.columns(2)
-            submit = c1.form_submit_button(t("更新", "Update"), type="primary", use_container_width=True)
-            c2.form_submit_button(t("取消", "Cancel"), on_click=_set_edit, args=(None,), use_container_width=True)
+            submit = c1.form_submit_button(t("更新", "Update"), type="primary", width="stretch")
+            c2.form_submit_button(t("取消", "Cancel"), on_click=_set_edit, args=(None,), width="stretch")
             if submit:
                 ok, msg = auth.change_username(uid, new_name, pw)
                 if ok:
@@ -135,15 +135,15 @@ def _account_settings(uid: str, name: str) -> None:
     html(f'<div class="acct-h">{icon("key") or "🔑"} {t("密碼", "Password")}</div>')
     if editing != "pw":
         st.button(label("edit", t("修改密碼", "Change password")), key="acct_edit_pw",
-                  on_click=_set_edit, args=("pw",), use_container_width=True)
+                  on_click=_set_edit, args=("pw",), width="stretch")
     else:
         with st.form("chpw", clear_on_submit=True, border=False):
             old = st.text_input(t("目前密碼", "Current password"), type="password", key="chpw_old")
             new = st.text_input(t("新密碼", "New password"), type="password", key="chpw_new")
             new2 = st.text_input(t("再輸入一次新密碼", "Confirm new password"), type="password", key="chpw_new2")
             c1, c2 = st.columns(2)
-            submit = c1.form_submit_button(t("更新", "Update"), type="primary", use_container_width=True)
-            c2.form_submit_button(t("取消", "Cancel"), on_click=_set_edit, args=(None,), use_container_width=True)
+            submit = c1.form_submit_button(t("更新", "Update"), type="primary", width="stretch")
+            c2.form_submit_button(t("取消", "Cancel"), on_click=_set_edit, args=(None,), width="stretch")
             if submit:
                 ok, msg = auth.change_password(uid, old, new, new2)
                 if ok:
@@ -160,7 +160,7 @@ def _avatar_settings(uid: str, name: str, editing: str | None) -> None:
         html(f'<div class="acct-av">{avatar_html(uid, name, 48)}<span class="muted">'
              f'{t("團體目標的成員列表也會顯示", "Also shown to your group members")}</span></div>')
         st.button(label("edit", t("更換頭像", "Change picture")), key="acct_edit_avatar",
-                  on_click=_set_edit, args=("avatar",), use_container_width=True)
+                  on_click=_set_edit, args=("avatar",), width="stretch")
         return
     up_label = t("選擇圖片（PNG / JPG，5 MB 以內）", "Choose an image (PNG / JPG, up to 5 MB)")
     try:  # 上傳框顯示的大小限制改成 5 MB（舊版 Streamlit 沒有這個參數）
@@ -171,16 +171,16 @@ def _avatar_settings(uid: str, name: str, editing: str | None) -> None:
         st.image(up, width=96)
     c1, c2 = st.columns(2)
     if c1.button(t("儲存", "Save"), type="primary", key="acct_avatar_save", disabled=up is None,
-                 use_container_width=True):
+                 width="stretch"):
         ok, msg = save_avatar(uid, up.getvalue())
         if ok:
             ss.acct_flash, ss.acct_edit = msg, None
             st.rerun()
         st.error(msg)
     c2.button(t("取消", "Cancel"), key="acct_avatar_cancel", on_click=_set_edit, args=(None,),
-              use_container_width=True)
+              width="stretch")
     if has_avatar(uid) and st.button(label("trash", t("移除頭像", "Remove picture")), key="acct_avatar_rm",
-                                     use_container_width=True):
+                                     width="stretch"):
         ss.acct_flash, ss.acct_edit = remove_avatar(uid)[1], None
         st.rerun()
 

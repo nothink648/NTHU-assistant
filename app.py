@@ -28,6 +28,8 @@ pages = [
 page_nav.PAGES.update({f.slug: p for f, p in zip(FEATURES, pages)})  # 讓首頁卡片可以跳到各頁
 
 nav = st.navigation(pages)
+if nav.url_path != "map":  # 離開校園地圖頁：下次進來不再自動導航（見 features/campus_map.py）
+    st.session_state.pop("map_nav_cur", None)
 page_nav.home_button(t("回首頁", "Back to Home"))  # 頂部列左側 >> 旁的小房子按鈕
 dev_tools()  # 開發環境才有：Alt+Shift+T 調整目前時間（測試用）
 current = next((i for i, p in enumerate(pages, 1) if p.title == nav.title), 0)

@@ -492,7 +492,7 @@ def render() -> None:
                         if weekend:
                             st.markdown(f"<small>**{t(day_zh, day_en)}**</small>", unsafe_allow_html=True)
                         if entries:
-                            st.dataframe(timetable_df(entries), hide_index=True, use_container_width=True)
+                            st.dataframe(timetable_df(entries), hide_index=True, width="stretch")
                         else:
                             st.caption(t("尚未填寫", "Not filled in"))
         if any(mk for r in routes for d in get_directions(r, default_origin)

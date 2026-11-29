@@ -170,6 +170,7 @@ def css(nav_icons: list[str]) -> str:
                       (".st-key-acct_avatar_rm button p", "trash"),          # 帳號設定「移除頭像」
                       ("[class*='st-key-grp_del_'] button p", "trash"),      # 團體目標：刪除小目標
                       ("[class*='st-key-grp_nudge_'] button p", "alarm"),    # 團體目標：提醒隊友
+                      ("[class*='st-key-grp_edit_'] button p", "edit"),      # 團體目標：修改小目標（⋮ 選單）
                       (".st-key-grp_panel_btn button p", "person")):         # 團體目標：右側「組員」面板按鈕
         rules.append(before_css(sel, name))
     rules.append("[class*='st-key-del_slot_'] button p::before{margin-right:0}")  # 只有圖示的刪除鈕

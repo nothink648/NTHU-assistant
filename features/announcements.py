@@ -145,7 +145,7 @@ def render() -> None:
     html(card(head + body, "ann"))
 
     if len(shown) > limit:
-        if st.button(t(f"顯示更多（還有 {len(shown) - limit} 則）", f"Show more ({len(shown) - limit} left)"), use_container_width=True):
+        if st.button(t(f"顯示更多（還有 {len(shown) - limit} 則）", f"Show more ({len(shown) - limit} left)"), width="stretch"):
             st.session_state[key] = limit + PAGE_SIZE
             st.rerun()
     if units:

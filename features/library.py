@@ -79,7 +79,7 @@ def spaces_tab() -> None:
     c1, c2 = st.columns([4, 1])
     c1.caption(t("各區目前可使用的數量，資料即時取自圖書館空間系統（約每分鐘更新）。",
                  "Available spaces right now, live from the library space system (updated about every minute)."))
-    refresh = c2.button(label("refresh", t("重新整理", "Refresh")), use_container_width=True, key="lib_space_refresh")
+    refresh = c2.button(label("refresh", t("重新整理", "Refresh")), width="stretch", key="lib_space_refresh")
     data, err = nthu_api.get("/libraries/spaces", ttl=60, refresh=refresh)
     if err:
         st.warning(err)
@@ -354,7 +354,7 @@ def lost_tab() -> None:
     if place != places[0]:
         df = df[df["拾獲地點"] == place]
     html(badge(t(f"{len(df)} 件", f"{len(df)} items"), "#E08A1E"))
-    st.dataframe(df.rename(columns={k: tr(v) for k, v in LOST_COLS.items()}) if is_en() else df, hide_index=True, use_container_width=True)
+    st.dataframe(df.rename(columns={k: tr(v) for k, v in LOST_COLS.items()}) if is_en() else df, hide_index=True, width="stretch")
 
 
 def render() -> None:
@@ -368,7 +368,7 @@ def render() -> None:
                  "Research carrels, discussion rooms and practice rooms are booked through the library space system."))
     with c2.container(key="lib_booking"):
         st.link_button(label("event", t("前往預約空間", "Book a space")), BOOKING_URL, type="primary",
-                       use_container_width=True)
+                       width="stretch")
     with st.container(key="lib_tabs"):
         t1, t2, t3, t4 = st.tabs([label("chair", t("空間使用", "Spaces")), label("clock", t("開館時間", "Hours")),
                                   label("news", t("最新消息", "News")), label("search", t("失物招領", "Lost & found"))])

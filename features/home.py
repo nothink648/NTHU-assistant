@@ -12,7 +12,6 @@ import urllib.parse
 from datetime import datetime
 
 import streamlit as st
-import streamlit.components.v1 as components
 
 from config import TZ, app_title, now_tw
 from core.auth import username
@@ -20,7 +19,7 @@ from core.devtools import skew_ms
 from core.i18n import fmt_day, is_en, lang, t, tr, weekday
 from core.icons import icon
 from core.nav import goto
-from core.ui import badge, card, empty, esc, hero, html
+from core.ui import badge, card, empty, esc, hero, html, static_page
 from features.base import Feature
 from features.campus_map import CAMPUS_FILE, room_place
 from features.bus_schedule import (eta_text, focus_short, focus_routes, get_directions, get_focus, get_next_buses,
@@ -233,7 +232,7 @@ def hero_with_next(now: datetime, title: str, subtitle: str) -> None:
         hero(title, subtitle, "home")
         ver = int(NEXT_FILE.stat().st_mtime)
         # 設定放在 # 後面；同一堂課的網址不變 → 重新整理頁面時 iframe 不會重載，倒數由小卡自己每 20 秒更新
-        components.iframe(f"{NEXT_URL}?v={ver}#{urllib.parse.quote(json.dumps(cfg, ensure_ascii=False))}", height=NEXT_H)
+        static_page(f"{NEXT_URL}?v={ver}#{urllib.parse.quote(json.dumps(cfg, ensure_ascii=False))}", height=NEXT_H)
         if st.button(t("在校園地圖看路線", "See the route on the campus map"), key="nthu_hero_map"):  # 小卡被點時由 iframe 代按
             goto("map")
 

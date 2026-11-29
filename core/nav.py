@@ -4,7 +4,6 @@ from __future__ import annotations
 import json
 
 import streamlit as st
-import streamlit.components.v1 as components
 
 from core import icons
 
@@ -57,23 +56,23 @@ def home_button(label: str) -> None:
             goto("home")
         # 圖示沿用專案的首頁 icon（static/icons/home.png，和側邊欄「首頁」同一張；沒有圖檔時是 🏠）
         code = _HOME_JS % {"label": json.dumps(label), "ico": json.dumps(icons.icon("home"))}
-        components.html(
+        st.iframe(
             "<script>/* nthu_assistant_home：core/ui.py 依這個字串把 iframe 藏起來 */"
             "(function(){const doc=window.parent.document;const s=doc.createElement('script');"
             f"s.textContent={json.dumps(code)};doc.head.appendChild(s);s.remove();}})();</script>",
-            height=0)
+            height=1)
 
 
 def scroll_to(selector: str) -> None:
     """頁面畫好後把指定元素捲到畫面中間。
 
-    用高度 0 的 components.html（同網域 iframe）操作外層頁面；元素可能晚一點才出現、
+    用隱形的 st.iframe（同網域 iframe）操作外層頁面；元素可能晚一點才出現、
     上方內容也可能還在長高，所以找到後隔一下再對準一次。
     """
-    components.html(
+    st.iframe(
         "<script>/* nthu_assistant_scroll：core/ui.py 依這個字串把 iframe 藏起來，不佔版面 */"
         "(function(){const doc=window.parent.document;let n=0,hits=0;"
         f"const go=()=>{{const el=doc.querySelector({json.dumps(selector)});"
         "if(el){el.scrollIntoView({behavior:'smooth',block:'center'});if(++hits<4){setTimeout(go,400);}}"
         "else if(n++<50){setTimeout(go,100);}};setTimeout(go,200);})();</script>",
-        height=0)
+        height=1)

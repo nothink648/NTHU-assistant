@@ -616,7 +616,15 @@
   "In class": "Đang học",
   "Last class": "Lớp cuối",
   "until it ends": "nữa tan học",
-  "See the route on the campus map": "Xem đường đi trên bản đồ trường"
+  "See the route on the campus map": "Xem đường đi trên bản đồ trường",
+  "Past due": "Đã quá hạn",
+  "More actions": "Thao tác khác",
+  "Edit": "Sửa",
+  "Edit task": "Sửa mục tiêu nhỏ",
+  "Only the creator, the assignee or the owner can edit this": "Chỉ người tạo, người phụ trách hoặc nhóm trưởng mới sửa được",
+  "{who} edited “{task}”": "{who} đã sửa “{task}”",
+  "Open the campus map with directions from where you are": "Mở bản đồ khuôn viên với chỉ đường từ vị trí của bạn",
+  "Directions from your current location; you can change the start above.": "Chỉ đường từ vị trí hiện tại của bạn; bạn có thể đổi điểm xuất phát ở trên."
  },
  "templates": {
   "Username changed to “{0}”. Use it next time you sign in": "Đã đổi tên người dùng thành “{0}”. Lần sau hãy đăng nhập bằng tên mới",

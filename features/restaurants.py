@@ -562,9 +562,9 @@ def _my_places_dialog(mine: list[dict]) -> None:
                     unsafe_allow_html=True)
         if r.get("place_id") and has_key:
             c2.button(label("refresh", t("更新", "Refresh")), key=f"mf_ref_{r['my_id']}", on_click=_refresh_mine,
-                      args=(r["my_id"],), use_container_width=True)
+                      args=(r["my_id"],), width="stretch")
         c3.button(label("trash", t("刪除", "Delete")), key=f"del_myfood_{r['my_id']}", on_click=_delete_mine,
-                  args=(r["my_id"],), use_container_width=True)
+                  args=(r["my_id"],), width="stretch")
 
 
 def _open_dialog(mine: list[dict]) -> None:

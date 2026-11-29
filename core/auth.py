@@ -17,7 +17,6 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import streamlit as st
-import streamlit.components.v1 as components
 
 from config import DATA_DIR, now_tw
 from core.i18n import t
@@ -224,9 +223,9 @@ def sync_cookie() -> None:
         return
     value, max_age = pending
     # 這個元件的版面格子由 core/ui.py 的 CSS 依 cookie 名稱隱藏（不能用 JS 改 DOM：Streamlit 會重複使用那個格子）
-    components.html(
+    st.iframe(
         f"<script>parent.document.cookie = '{COOKIE}={value}; max-age={max_age}; path=/; SameSite=Lax';</script>",
-        height=0)
+        height=1)
 
 
 def current_uid() -> str | None:

@@ -616,7 +616,15 @@
   "In class": "Sedang kelas",
   "Last class": "Kelas terakhir",
   "until it ends": "lagi selesai",
-  "See the route on the campus map": "Lihat rute di peta kampus"
+  "See the route on the campus map": "Lihat rute di peta kampus",
+  "Past due": "Lewat tenggat",
+  "More actions": "Tindakan lain",
+  "Edit": "Ubah",
+  "Edit task": "Ubah tugas",
+  "Only the creator, the assignee or the owner can edit this": "Hanya pembuat, penanggung jawab, atau ketua yang bisa mengubah ini",
+  "{who} edited “{task}”": "{who} mengubah “{task}”",
+  "Open the campus map with directions from where you are": "Buka peta kampus dengan petunjuk arah dari lokasi Anda",
+  "Directions from your current location; you can change the start above.": "Petunjuk arah dari lokasi Anda saat ini; Anda dapat mengubah titik awal di atas."
  },
  "templates": {
   "Username changed to “{0}”. Use it next time you sign in": "Nama pengguna diganti menjadi “{0}”. Gunakan nama ini saat masuk berikutnya",

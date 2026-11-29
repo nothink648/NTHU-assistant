@@ -23,6 +23,7 @@ import streamlit as st
 from config import DATA_DIR, today_tw
 from core.i18n import is_en, t, tr
 from core.icons import before_css, icon, label
+from core.nav import goto
 from core.ui import badge, card, esc, hero, html
 from features.base import Feature
 
@@ -39,6 +40,12 @@ VENUE_EN = {
     "室外籃球場": "Outdoor Basketball Courts", "室外排球場": "Outdoor Volleyball Courts", "羽球場": "Badminton Courts",
     "韻律教室": "Aerobics Studio", "瑜珈教室": "Yoga Studio", "南大校區場館": "Nanda Campus Facilities",
     "校友體育館": "Alumni Gymnasium",
+}
+# 場館 → 校園地圖上的大樓（campus.json 的中文名稱）；操場、棒球場等戶外場地不在地圖上，就不顯示導航按鈕
+VENUE_PLACE = {
+    "體育館": "新體育館", "體能訓練室(重訓室)": "新體育館", "體適能教室": "新體育館", "舞蹈教室": "新體育館",
+    "柔道教室": "新體育館", "桌球館": "桌球館", "游泳池": "游泳池", "網球場": "室內網球場",
+    "羽球場": "校友體育館", "韻律教室": "校友體育館", "瑜珈教室": "校友體育館", "校友體育館": "校友體育館",
 }
 CSS = """<style>
 .sp-sheet{border-radius:14px;overflow:hidden;border:1px solid var(--line);background:#fff;animation:fadeUp .4s var(--ease) both}
@@ -187,6 +194,13 @@ def _rules() -> None:
               '<ul class="sp-rules">' + "".join(f"<li>{esc(i)}</li>" for i in items) + "</ul>"))
 
 
+def map_place(v: dict) -> str | None:
+    """場館 → 校園地圖的大樓 id；地圖上沒有就回傳 None。"""
+    from features.campus_map import places  # 用到時才載入，避免兩個頁面互相 import
+    ids = places()
+    return next((ids[n] for n in (VENUE_PLACE.get(v["name"]), v.get("place")) if n and n in ids), None)
+
+
 def _choose(label: str, options: list[str], key: str, default: str, fmt) -> str:
     if st.session_state.get(key) not in options:
         st.session_state[key] = default
@@ -213,7 +227,7 @@ def render() -> None:
         b1, b2 = st.columns([3, 1.3], vertical_alignment="center")
         b1.caption(t("網球場、羽球場等場地可線上預約（需登入體育室場地預約系統）。",
                      "Courts such as tennis and badminton can be booked online (sign in to the PE Office booking system)."))
-        b2.link_button(label("event", t("預約場地", "Book a court")), BOOKING_URL, type="primary", use_container_width=True)
+        b2.link_button(label("event", t("預約場地", "Book a court")), BOOKING_URL, type="primary", width="stretch")
     html(f"<style>{before_css('.st-key-sp_booking a p', 'event')}</style>")
     _rules()
     by_name = {v["name"]: v for v in venues}
@@ -242,9 +256,14 @@ def render() -> None:
     tag = badge(t("今天適用", "In effect today"), "#2E9E6A", live=True) if (
         info and info["start"] and info["end"] and info["start"] <= today <= info["end"]) else ""
 
-    c1, c2 = st.columns([4, 1.3], vertical_alignment="center")
+    pid = map_place(v)
+    c1, c2, c3 = st.columns([4, 1.3, 1.3] if pid else [4, 1.3, .001], vertical_alignment="center")
     c1.markdown(f"#### {icon('sport') or '🏀'} {esc(head_title)}　{tag}", unsafe_allow_html=True)
-    c2.link_button(t("開啟 PDF", "Open PDF"), url, use_container_width=True)
+    c2.link_button(t("開啟 PDF", "Open PDF"), url, width="stretch")
+    # 到校園地圖並直接開始導航（目的地是這個場館所在的大樓，起點用目前位置）
+    if pid and c3.button(t("導航過去", "Directions"), key="sp_nav", icon=":material/directions:", type="primary",
+                         width="stretch", help=t("到校園地圖，從你目前的位置開始導航", "Open the campus map with directions from where you are")):
+        goto("map", map_nav=pid)
     if rng:
         st.caption(t(f"適用期間：{rng}", f"Valid: {rng}"))
 
@@ -257,7 +276,7 @@ def render() -> None:
         try:
             st.image(info["png"], width="stretch")
         except Exception:  # 舊版 Streamlit 沒有 width="stretch"
-            st.image(info["png"], use_container_width=True)
+            st.image(info["png"], width="stretch")
         st.caption(t("時間表為體育室公告的原始內容；「Class time」為上課、「School team practice」為校隊訓練，這些時段不開放。",
                      "This is the PE Office's original timetable. “Class time” and “School team practice” slots are not open to the public."))
     if info and info["notes"]:

@@ -102,6 +102,7 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;",
 $("q").placeholder = S.search; $("bnorth").title = S.north; $("bme").title = S.locate; $("qx").title = S.clear;
 
 let D, P = {}, map, me = null, meMarker = null, startMarker = null, destMarker = null;
+let navHint = false;  // 自動導航時在路線卡片上加一行說明
 let st = {dest: null, origin: null, mode: "walk", view: "none", cat: null};  // origin：null / "me" / 地點 id
 const name = p => CFG.lang === "zh" || !p.en ? p.zh : `${p.en} (${p.zh})`;
 const short = p => CFG.lang === "zh" || !p.en ? p.zh : p.en;
@@ -163,7 +164,14 @@ function setupLayers() {
     map.on("mouseenter", l, e => { if (e.features[0].properties.id) map.getCanvas().style.cursor = "pointer"; });
     map.on("mouseleave", l, () => { map.getCanvas().style.cursor = ""; });
   }
-  if (CFG.preset && P[CFG.preset.id]) { st.dest = CFG.preset.id; showPlace(st.dest, true); }
+  if (CFG.nav && P[CFG.nav]) startNav(CFG.nav);  // 從別的頁面帶著目的地過來：直接開始導航
+  else if (CFG.preset && P[CFG.preset.id]) { st.dest = CFG.preset.id; showPlace(st.dest, true); }
+}
+function startNav(id) {
+  st.dest = id; st.origin = me ? "me" : null; select(id);
+  map.easeTo({center: P[id].c, zoom: Math.max(map.getZoom(), 16.5), duration: 700});
+  navHint = true;
+  showRoute(true);  // 還沒有位置時會先要位置，拿到後自動算路線；拿不到就請使用者選起點
 }
 
 // ---------- 搜尋 ----------
@@ -281,7 +289,8 @@ function showRoute(askLocation = false) {
     }
     res = `<div class="eta"><span class="big">${r.min < 1 ? "<1" : r.min} ${esc(S.min)}</span>
       <span class="meta">${r.len >= 1000 ? (r.len / 1000).toFixed(1) + " km" : Math.round(r.len / 10) * 10 + " m"} · ${esc(S.arrive.replace("{t}", hm(arrive)))}</span></div>${late}
-      <div class="hint">${esc(st.mode === "walk" ? S.walkHint : S.bikeHint)}</div>`;
+      <div class="hint">${esc(st.mode === "walk" ? S.walkHint : S.bikeHint)}</div>
+      ${navHint && st.origin === "me" ? `<div class="hint">${esc(S.navHint)}</div>` : ""}`;
   }
   openSheet(`<div class="od">
       <i class="m" style="background:#fff;border:3px solid #202124;box-sizing:border-box"></i><select id="so">${options(st.origin, true)}</select>

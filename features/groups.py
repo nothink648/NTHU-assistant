@@ -115,7 +115,13 @@ _CSS = """<style>
 /* 一個小目標一列：手機上也不要把右邊的按鈕擠到下一行 */
 [class*="st-key-grp_r_"] [data-testid="stHorizontalBlock"]{flex-wrap:nowrap!important;gap:8px}
 [class*="st-key-grp_r_"] [data-testid="stColumn"]:first-child{flex:1 1 auto!important;min-width:0!important;width:auto!important}
-[class*="st-key-grp_r_"] [data-testid="stColumn"]:last-child{flex:0 0 auto!important;min-width:0!important;width:auto!important}
+[class*="st-key-grp_r_"] [data-testid="stColumn"]:not(:first-child){flex:0 0 auto!important;min-width:0!important;width:auto!important}
+/* 期限：小目標右邊的純文字（過期變紅）；⋮ 選單按鈕是小圓鈕 */
+.grp-due{font-size:.8rem;opacity:.65;white-space:nowrap;text-align:right}
+.grp-due.late{color:#E5484D;opacity:1;font-weight:700}
+[class*="st-key-grp_r_"] [class*="st-key-grp_more_"] button{min-height:2rem;width:2rem;padding:0;border-radius:50%}
+[class*="st-key-grp_more_"] button div[aria-hidden="true"]{display:none}  /* 只留 ⋮，不要後面的展開箭頭 */
+[class*="st-key-grp_r_"] [data-testid="stMarkdownContainer"]:has(>:is(.grp-due,.grp-task)){margin-bottom:0}  /* 去掉 Markdown 預設的 -1rem，日期才會跟標題同一高度 */
 [class*="st-key-grp_r_"] button{min-height:2.1rem;padding:2px 12px}
 @media (prefers-reduced-motion:reduce){
   .grp-hero,[class*="st-key-grp_m_"],[class*="st-key-grp_pm_"],.grp-bar>i::after,.grp-nudge .bell{animation:none!important}
@@ -285,12 +291,39 @@ def claim_task(uid: str, gid: str, tid: str):
     return _edit(uid, gid, fn)
 
 
+def _can_edit(uid: str, g: dict, task: dict) -> bool:
+    """建立者、負責人、組長可以修改或刪除小目標。"""
+    return uid in (task.get("created_by"), task.get("assignee"), g.get("owner"))
+
+
+def update_task(uid: str, gid: str, tid: str, title: str, assignee: str, due: date | None, note: str = ""):
+    title = _clean(title, TASK_MAX)
+    note = (note or "").strip()[:NOTE_MAX]
+
+    def fn(data, g):
+        task = _task(g, tid)
+        if not task:
+            return False, t("這個小目標已被刪除", "This task was deleted")
+        if not _can_edit(uid, g, task):
+            return False, t("只有建立者、負責人或組長可以修改", "Only the creator, the assignee or the owner can edit this")
+        if not title:
+            return False, t("請輸入小目標內容", "Please describe the task")
+        who = assignee if assignee in g["members"] else ""
+        if who != task.get("assignee"):  # 換人負責：改回未完成，舊的提醒也不用了
+            task["done"], task["done_at"] = False, ""
+            g["nudges"] = [n for n in g["nudges"] if n.get("task") != tid]
+        task.update(title=title, note=note, assignee=who, due=due.isoformat() if due else "")
+        _log(g, uid, "edit_task", title)
+        return t(f"已更新「{title}」", f"Updated “{title}”")
+    return _edit(uid, gid, fn)
+
+
 def delete_task(uid: str, gid: str, tid: str):
     def fn(data, g):
         task = _task(g, tid)
         if not task:
             return False, t("這個小目標已被刪除", "This task was deleted")
-        if uid not in (task.get("created_by"), task.get("assignee"), g.get("owner")):
+        if not _can_edit(uid, g, task):
             return False, t("只有建立者、負責人或組長可以刪除", "Only the creator, the assignee or the owner can delete this")
         g["tasks"].remove(task)
         g["nudges"] = [n for n in g["nudges"] if n.get("task") != tid]
@@ -431,6 +464,16 @@ def _names(g: dict) -> dict[str, str]:
     return {u: names.get(u, t("（已刪除的帳號）", "(deleted account)")) for u in g["members"]}
 
 
+def _pick_name(names: dict[str, str]):
+    """選單用的名字：同名的成員後面加編號（Streamlit 的下拉選單遇到一樣的文字會分不清是誰）。"""
+    seen: dict[str, int] = {}
+    label = {}
+    for u, n in names.items():
+        seen[n] = seen.get(n, 0) + 1
+        label[u] = n if list(names.values()).count(n) == 1 else f"{n} ({seen[n]})"
+    return lambda u: label.get(u, u)
+
+
 def _bar(done: int, total: int, cls: str = "") -> str:
     pct = round(done / total * 100) if total else 0
     return f'<div class="grp-bar {cls}"><i style="width:{pct}%"></i></div>'
@@ -544,13 +587,14 @@ def _task_row(uid: str, g: dict, task: dict, names: dict, mine: bool) -> None:
         try:
             d = date.fromisoformat(task["due"])
             late = not done and d < today_tw()
-            due = badge(fmt_day(d), LATE if late else "#8A8A9A", ico="event")
+            tip = t("已過期限", "Past due") if late else t("期限", "Due")
+            due = f'<div class="grp-due{" late" if late else ""}" title="{tip}">{fmt_day(d)}</div>'
         except ValueError:
             pass
-    can_del = uid in (task.get("created_by"), task.get("assignee"), g.get("owner"))
+    can_edit = _can_edit(uid, g, task)
     can_nudge = not mine and not done and task.get("assignee") in g["members"]
     with st.container(key=f"grp_r_{tid}"):
-        _task_cols(uid, g, task, names, mine, due, can_del, can_nudge)
+        _task_cols(uid, g, task, names, mine, due, can_edit, can_nudge)
     extra = _task_extra(task, names)
     if extra:
         html(extra)
@@ -565,26 +609,70 @@ def _task_extra(task: dict, names: dict) -> str:
     return f'<div class="grp-note">{note}{who}</div>' if note or who else ""
 
 
-def _task_cols(uid, g, task, names, mine, due, can_del, can_nudge) -> None:
+def _task_cols(uid, g, task, names, mine, due, can_edit, can_nudge) -> None:
+    """一列：小目標（自己的是勾選框）｜期限（純文字）｜⋮ 選單（修改 / 刪除；別人的小目標還有提醒）。"""
     tid, done = task["id"], bool(task.get("done"))
-    c1, c2 = st.columns([5, 2], vertical_alignment="center")
+    c1, c2, c3 = st.columns([6, 2, 1], vertical_alignment="center")
     with c1:
         if mine:
             st.checkbox(f"{task['title']}", value=done, key=f"grp_chk_{tid}",
                         on_change=_act, args=(set_done, uid, g["id"], tid, not done))
-            if due:
-                html(f'<div style="margin:-6px 0 4px 28px">{due}</div>')
         else:
             html(f'<div class="grp-task {"done" if done else ""}"><span class="dot"></span>'
-                 f'<span class="tt">{esc(task["title"])}</span>{due}</div>')
+                 f'<span class="tt">{esc(task["title"])}</span></div>')
     with c2:
+        if due:
+            html(due)
+    with c3:
+        if can_edit or can_nudge:
+            _task_menu(uid, g, task, names, can_edit, can_nudge)
+
+
+def _task_menu(uid: str, g: dict, task: dict, names: dict, can_edit: bool, can_nudge: bool) -> None:
+    tid = task["id"]
+    with st.popover("", icon=":material/more_vert:", type="tertiary", key=f"grp_more_{tid}",
+                    help=t("更多動作", "More actions")):
         if can_nudge:
-            st.button(label("alarm", t("提醒", "Nudge")), key=f"grp_nudge_{tid}",
+            st.button(label("alarm", t("提醒", "Nudge")), key=f"grp_nudge_{tid}", width="stretch",
                       help=t(f"提醒 {names.get(task['assignee'], '')} 完成這一項", "Remind them to finish this"),
                       on_click=_act, args=(nudge, uid, g["id"], tid))
-        elif can_del:
-            st.button(label("trash", t("刪除", "Delete")), key=f"grp_del_{tid}", help=t("刪除這個小目標", "Delete this task"),
+        if can_edit:
+            # 不能在選單裡直接開視窗（選單一關，視窗也跟著消失）：先記下要改哪一個，畫完整頁後由 _open_edit 打開
+            st.button(label("edit", t("修改", "Edit")), key=f"grp_edit_{tid}", width="stretch",
+                      on_click=st.session_state.__setitem__, args=("grp_editing", tid))
+            st.button(label("trash", t("刪除", "Delete")), key=f"grp_del_{tid}", width="stretch",
+                      help=t("刪除這個小目標", "Delete this task"),
                       on_click=_act, args=(delete_task, uid, g["id"], tid))
+
+
+def _open_edit(uid: str, g: dict, names: dict) -> None:
+    """⋮ 選單按了「修改」：打開修改視窗（只開這一次；儲存後整頁重畫就會關掉）。"""
+    task = _task(g, st.session_state.pop("grp_editing", None) or "")
+    if task and _can_edit(uid, g, task):
+        st.dialog(t("修改小目標", "Edit task"))(_edit_dialog)(uid, g, task, names)
+
+
+def _edit_dialog(uid: str, g: dict, task: dict, names: dict) -> None:
+    tid, members = task["id"], g["members"]
+    try:
+        due0 = date.fromisoformat(task["due"]) if task.get("due") else None
+    except ValueError:
+        due0 = None
+    with st.form(f"grp_ed_form_{tid}", border=False):
+        title = st.text_input(t("小目標", "Task"), task["title"], max_chars=TASK_MAX, key=f"grp_ed_t_{tid}")
+        c1, c2 = st.columns(2)
+        assignee = c1.selectbox(t("負責人", "Assigned to"), members, format_func=_pick_name(names),
+                                index=members.index(task["assignee"]) if task.get("assignee") in members else 0,
+                                key=f"grp_ed_w_{tid}")
+        due = c2.date_input(t("期限（選填）", "Due (optional)"), value=due0, key=f"grp_ed_d_{tid}")
+        note = st.text_area(t("備註（選填）", "Note (optional)"), task.get("note", ""), max_chars=NOTE_MAX, height=80,
+                            key=f"grp_ed_n_{tid}")
+        if st.form_submit_button(t("儲存", "Save"), type="primary", width="stretch"):
+            ok, msg = update_task(uid, g["id"], tid, title, assignee, due, note)
+            if ok:
+                _flash((ok, msg))
+                st.rerun()  # 整頁重畫，順便關閉視窗
+            st.error(msg)
 
 
 def _members(uid: str, g: dict, names: dict) -> None:
@@ -611,7 +699,7 @@ def _members(uid: str, g: dict, names: dict) -> None:
             for task in free:
                 c1, c2 = st.columns([5, 2], vertical_alignment="center")
                 c1.markdown(esc(task["title"]))
-                c2.button(t("我來負責", "I'll take it"), key=f"grp_claim_{task['id']}", use_container_width=True,
+                c2.button(t("我來負責", "I'll take it"), key=f"grp_claim_{task['id']}", width="stretch",
                           on_click=_act, args=(claim_task, uid, g["id"], task["id"]))
 
 
@@ -622,7 +710,7 @@ def _task_form(uid: str, g: dict, names: dict, kp: str, who: str | None = None) 
                               placeholder=t("例如：整理參考文獻、做簡報第 3–5 頁", "e.g. Collect references, slides 3–5"))
         if who is None:
             c1, c2 = st.columns(2)
-            assignee = c1.selectbox(t("負責人", "Assigned to"), g["members"], format_func=lambda u: names[u],
+            assignee = c1.selectbox(t("負責人", "Assigned to"), g["members"], format_func=_pick_name(names),
                                     index=g["members"].index(uid), key=f"{kp}_w")
             due = c2.date_input(t("期限（選填）", "Due (optional)"), value=None, key=f"{kp}_d")
         else:
@@ -631,7 +719,7 @@ def _task_form(uid: str, g: dict, names: dict, kp: str, who: str | None = None) 
         note = st.text_area(t("備註（選填）", "Note (optional)"), max_chars=NOTE_MAX, height=80, key=f"{kp}_n",
                             placeholder=t("例如：參考上週的會議紀錄、記得附圖表", "e.g. See last week's notes; include charts"))
         if st.form_submit_button(t("新增", "Add") if who is None else t("分配", "Assign"), type="primary",
-                                 use_container_width=True):
+                                 width="stretch"):
             ok, msg = add_task(uid, g["id"], title, assignee, due, note)
             if ok:
                 _flash((ok, msg))
@@ -658,6 +746,7 @@ _LOG_TEXT = {  # kind -> (中文, 英文)；{who} 是做這件事的人、{task}
     "undo": ("{who} 把「{task}」改回未完成", "{who} reopened “{task}”"),
     "claim": ("{who} 認領了「{task}」", "{who} took “{task}”"),
     "delete": ("{who} 刪除了「{task}」", "{who} deleted “{task}”"),
+    "edit_task": ("{who} 修改了「{task}」", "{who} edited “{task}”"),
     "nudge": ("{who} 提醒 {to} 完成「{task}」", "{who} nudged {to} about “{task}”"),
     "edit": ("{who} 修改了團體目標", "{who} edited the group goal"),
     "remove": ("{who} 將 {to} 移出團體", "{who} removed {to}"),
@@ -705,7 +794,7 @@ def _roster(uid: str, g: dict, names: dict) -> None:
                  f'<span class="cnt">{count}</span></div>'
                  + (f'<ul class="grp-todo">{left}{more}</ul>' if left else ""))
             with st.popover(t(f"分配小目標給 {names[m]}", f"Assign a task to {names[m]}"), icon=":material/add_task:",
-                            key=f"grp_as_{i}", use_container_width=True):
+                            key=f"grp_as_{i}", width="stretch"):
                 _task_form(uid, g, names, f"grp_as_{i}", who=m)
 
 
@@ -734,7 +823,7 @@ def _manage(uid: str, g: dict, names: dict) -> None:
         others = [m for m in g["members"] if m != uid]
         if others:
             html(f'<div class="grp-sec">{t("成員管理", "Members")}</div>')
-            who = st.selectbox(t("移除成員", "Remove a member"), others, format_func=lambda u: names[u], key="grp_rm_who")
+            who = st.selectbox(t("移除成員", "Remove a member"), others, format_func=_pick_name(names), key="grp_rm_who")
             if st.button(t("移除", "Remove"), key="grp_rm"):
                 _flash(remove_member(uid, g["id"], who))
                 st.rerun()
@@ -792,7 +881,7 @@ def _panel(uid: str, groups: list[dict]) -> dict | None:
             ss.grp_pick = ss.grp_cur  # 下拉選單與目前團體同步
             st.selectbox(t("我的團體", "My groups"), list(by_id), format_func=lambda i: by_id[i]["name"], key="grp_pick",
                          on_change=_pick_group, args=("grp_pick",), label_visibility="collapsed")
-        with st.popover(t("建立 / 加入團體", "Create / join"), icon=":material/group_add:", use_container_width=True):
+        with st.popover(t("建立 / 加入團體", "Create / join"), icon=":material/group_add:", width="stretch"):
             _start(uid)
         if not g:
             return None
@@ -879,6 +968,7 @@ def render() -> None:
     _nudges_box(uid, g, names)
     _add_fab(uid, g, names)
     _members(uid, g, names)
+    _open_edit(uid, g, names)
 
 
 FEATURE = Feature(title="團體目標", icon="🎯", render=render, slug="groups", ico="goal", title_en="Group Goals")

@@ -13,7 +13,6 @@ import os
 from datetime import datetime, timedelta
 
 import streamlit as st
-import streamlit.components.v1 as components
 
 from config import DEV_OFFSET_KEY, now_tw, time_offset
 from core.i18n import fmt_day, t
@@ -92,11 +91,11 @@ def dev_tools() -> None:
     with st.sidebar:
         if st.button(t("調整目前時間", "Set current time"), key="nthu_dev_time"):
             st.dialog(t(f"🛠 測試用：調整目前時間（{SHORTCUT}）", f"🛠 Testing: set current time ({SHORTCUT})"))(_dialog)()
-        components.html(
+        st.iframe(
             "<script>/* nthu_assistant_sdev：core/ui.py 依這個字串把 iframe 藏起來 */"
             "(function(){const doc=window.parent.document;const s=doc.createElement('script');"
             f"s.textContent={json.dumps(_JS)};doc.head.appendChild(s);s.remove();}})();</script>",
-            height=0)
+            height=1)
     st.markdown(CSS.replace("\n", ""), unsafe_allow_html=True)
     if time_offset():
         now = now_tw()
