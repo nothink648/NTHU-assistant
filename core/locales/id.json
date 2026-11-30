@@ -624,7 +624,9 @@
   "Only the creator, the assignee or the owner can edit this": "Hanya pembuat, penanggung jawab, atau ketua yang bisa mengubah ini",
   "{who} edited “{task}”": "{who} mengubah “{task}”",
   "Open the campus map with directions from where you are": "Buka peta kampus dengan petunjuk arah dari lokasi Anda",
-  "Directions from your current location; you can change the start above.": "Petunjuk arah dari lokasi Anda saat ini; Anda dapat mengubah titik awal di atas."
+  "Directions from your current location; you can change the start above.": "Petunjuk arah dari lokasi Anda saat ini; Anda dapat mengubah titik awal di atas.",
+  "Task completion reward": "Hadiah penyelesaian tugas",
+  "Show the clapping-cat celebration when you finish a task": "Tampilkan animasi kucing bertepuk saat kamu menyelesaikan tugas"
  },
  "templates": {
   "Username changed to “{0}”. Use it next time you sign in": "Nama pengguna diganti menjadi “{0}”. Gunakan nama ini saat masuk berikutnya",

@@ -18,7 +18,7 @@ from datetime import date, datetime, timedelta
 import streamlit as st
 
 from config import now_tw, today_tw
-from core import auth
+from core import auth, celebrate
 from core.avatar import GRADIENTS, avatar_html, user_colors
 from core.i18n import fmt_day, t
 from core.icons import has, icon, label
@@ -274,6 +274,7 @@ def set_done(uid: str, gid: str, tid: str, done: bool):
             for n in g["nudges"]:
                 if n.get("task") == tid:
                     n["seen"] = True
+            celebrate.ask()  # 畫面重畫後在右下角放一次拍手貓
         _log(g, uid, "done" if done else "undo", task["title"])
         return (t(f"完成「{task['title']}」，太棒了！", f"Finished “{task['title']}”. Nice work!") if done
                 else t(f"已把「{task['title']}」改回未完成", f"Marked “{task['title']}” as not done"))
@@ -883,6 +884,8 @@ def _panel(uid: str, groups: list[dict]) -> dict | None:
                          on_change=_pick_group, args=("grp_pick",), label_visibility="collapsed")
         with st.popover(t("建立 / 加入團體", "Create / join"), icon=":material/group_add:", width="stretch"):
             _start(uid)
+        with st.container(key="grp_cheer_row"):
+            celebrate.toggle()  # 「特殊任務完成獎勵」開關：完成小目標時的拍手貓
         if not g:
             return None
         names = _names(g)
@@ -969,6 +972,7 @@ def render() -> None:
     _add_fab(uid, g, names)
     _members(uid, g, names)
     _open_edit(uid, g, names)
+    celebrate.play()  # 剛打勾完成小目標：右下角放一次拍手貓
 
 
 FEATURE = Feature(title="團體目標", icon="🎯", render=render, slug="groups", ico="goal", title_en="Group Goals")
