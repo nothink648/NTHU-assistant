@@ -83,7 +83,20 @@ VIEWER = """
   .tools button:hover{background:#6C63FF;color:#fff}
   .hint{position:absolute;left:12px;bottom:12px;padding:4px 10px;border-radius:999px;font-size:12px;
         background:rgba(0,0,0,.55);color:#fff;pointer-events:none;transition:opacity .4s}
+  /* 深色主題：跟隨外層 app（讀外層背景亮度）。掃描道路圖本身是淺色紙圖，只調整外框與縮放鈕 */
+  html.dark #wrap{background:#1b1c24}
+  html.dark .tools button{background:rgba(42,44,56,.95);color:#b9b2ff;box-shadow:0 4px 14px rgba(0,0,0,.5)}
+  html.dark .tools button:hover{background:#6C63FF;color:#fff}
 </style>
+<script>
+  // 以外層 app（Streamlit 主題）背景亮度判斷深 / 淺色；srcdoc iframe 與外層同網域，讀得到 parent
+  (function(){try{var d=parent.document;if(!d)return;
+    var el=d.querySelector('[data-testid="stAppViewContainer"]')||d.querySelector('.stApp')||d.body,node=el,bg=getComputedStyle(el).backgroundColor;
+    while(node&&(bg==="rgba(0, 0, 0, 0)"||bg==="transparent")){node=node.parentElement;if(node)bg=getComputedStyle(node).backgroundColor;}
+    var m=bg&&bg.match(/[0-9.]+/g);
+    if(m&&(0.299*+m[0]+0.587*+m[1]+0.114*+m[2])<128)document.documentElement.classList.add("dark");
+  }catch(e){}})();
+</script>
 <div id="wrap">
   <img id="img" src="__SRC__" alt="清華校園道路圖" draggable="false">
   <div class="tools">

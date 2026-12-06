@@ -70,7 +70,44 @@
   .me-dot{width:16px;height:16px;border-radius:50%;background:var(--blue);border:3px solid #fff;box-shadow:0 0 0 6px rgba(26,115,232,.22)}
   .start-dot{width:14px;height:14px;border-radius:50%;background:#fff;border:4px solid #202124}
   .maplibregl-ctrl-attrib{font-size:10px}
+  /* ---------- 深色主題：跟隨外層 app 的 Streamlit 主題（head 的 readDark 以外層背景亮度判斷，為 <html> 加 .dark） ---------- */
+  html.dark{--txt:#e8eaed;--sub:#9aa0a6;--line:#3a3c47;--bg:#23242e;--blue:#8ab4f8}
+  html.dark #app{background:#15161d}
+  html.dark .search{box-shadow:0 2px 10px rgba(0,0,0,.55)}
+  html.dark #results{box-shadow:0 6px 20px rgba(0,0,0,.6)}
+  html.dark .res{border-bottom-color:#2e2f3a}
+  html.dark .res:hover,html.dark .res.kb{background:#2f3040}
+  html.dark .chip{box-shadow:0 1px 6px rgba(0,0,0,.5)}
+  html.dark .chip.on{background:#3a337a;color:#cdc6ff}
+  html.dark #ctl button{color:#cfd2dc;box-shadow:0 2px 8px rgba(0,0,0,.55)}
+  html.dark #ctl button.on{color:var(--blue)}
+  html.dark #sheet{box-shadow:0 -2px 16px rgba(0,0,0,.6)}
+  html.dark .grab{background:#4a4c58}
+  html.dark .x{background:#2f3140;color:#c8ccd6}
+  html.dark .btn.sec{background:transparent;color:var(--blue);box-shadow:inset 0 0 0 1px #4a4c58}
+  html.dark .cls{background:#2b2960;color:#cdc6ff}
+  html.dark .od select,html.dark .mode{background:#2b2d39;color:var(--txt)}
+  html.dark .od select{border-color:#45475a}
+  html.dark .mode.on{background:#2a3b5c;color:var(--blue)}
+  html.dark .eta .big{color:#81c995}
+  html.dark .warn.ok{background:#1f3b29;color:#81c995}
+  html.dark .warn.late{background:#4a2420;color:#f28b82}
+  html.dark .warn.info{background:#2b2d39;color:#c8ccd6}
 </style>
+<script>
+  // 以外層 app（Streamlit 主題）的背景亮度判斷深 / 淺色；iframe 經 static_page 導過來後與外層同網域，才讀得到 parent
+  function readDark(){
+    try{
+      var d = parent.document; if(!d) return document.documentElement.classList.contains("dark");
+      var el = d.querySelector('[data-testid="stAppViewContainer"]') || d.querySelector('.stApp') || d.body;
+      var node = el, bg = getComputedStyle(el).backgroundColor;
+      while(node && (bg === "rgba(0, 0, 0, 0)" || bg === "transparent")){ node = node.parentElement; if(node) bg = getComputedStyle(node).backgroundColor; }
+      var m = bg && bg.match(/[\d.]+/g); if(!m) return false;
+      return (0.299*+m[0] + 0.587*+m[1] + 0.114*+m[2]) < 128;
+    }catch(e){ return false; }
+  }
+  document.documentElement.classList.toggle("dark", readDark());
+</script>
 </head><body>
 <div id="app">
   <div id="map"></div>
@@ -97,6 +134,8 @@ const CFG = (() => { try { return JSON.parse(decodeURIComponent(location.hash.sl
 CFG.s = CFG.s || {}; CFG.alias = CFG.alias || {}; CFG.lang = CFG.lang || "zh";
 const S = CFG.s;  // 介面文字（已依語言翻好）
 const CAT = {teach: "#6C63FF", lib: "#2C8BC9", food: "#E5486F", dorm: "#E08A1E", sport: "#2E9E6A", admin: "#12A4A4", other: "#8A8FA3"};
+const LIGHT_STYLE = "https://tiles.openfreemap.org/styles/liberty", DARK_STYLE = "https://tiles.openfreemap.org/styles/dark";
+let dark = document.documentElement.classList.contains("dark");  // head 的 readDark() 已先設好 .dark class
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 $("q").placeholder = S.search; $("bnorth").title = S.north; $("bme").title = S.locate; $("qx").title = S.clear;
@@ -119,53 +158,87 @@ function init(data) {
   buildGraph(D);
   const b = D.bounds;
   map = new maplibregl.Map({
-    container: "map", style: "https://tiles.openfreemap.org/styles/liberty",
+    container: "map", style: dark ? DARK_STYLE : LIGHT_STYLE,
     center: [120.9930, 24.7925], zoom: 15.6, pitch: 55, bearing: -18, maxPitch: 70,
     maxBounds: [[b[0] - .02, b[1] - .015], [b[2] + .02, b[3] + .015]], minZoom: 14, attributionControl: {compact: true},
     dragRotate: true, touchPitch: true,
   });
+  map.__themeStyle = dark ? DARK_STYLE : LIGHT_STYLE;
   map.on("load", setupLayers);
   map.on("error", e => { if (String(e?.error?.message || "").includes("style")) fail(S.noData); });
   drawChips();
+  startThemeWatch();
 }
 
 function colorExpr() {
+  const dim = dark ? "#2d313c" : "#d9dbe3", nthu = dark ? "#3c4150" : "#d5d8e3", other = dark ? "#464a5c" : "#e6e6ea";
   const m = ["match", ["get", "c"]];
-  for (const [k, v] of Object.entries(CAT)) m.push(k, st.cat && st.cat !== k ? "#d9dbe3" : v);
-  m.push("nthu", "#d5d8e3", "#e6e6ea");
+  for (const [k, v] of Object.entries(CAT)) m.push(k, st.cat && st.cat !== k ? dim : v);
+  m.push("nthu", nthu, other);
   return m;
 }
 
-function setupLayers() {
+// 加上我們自己的圖層（換深 / 淺色底圖樣式後也要重加一次）；顏色依 dark 調整
+function addLayers() {
   for (const l of map.getStyle().layers) if (/building/.test(l.id)) map.removeLayer(l.id);  // 底圖的建築換成我們的
   map.addSource("campus", {type: "geojson", data: {type: "Feature", geometry: {type: "Polygon", coordinates: D.campus}}});
-  map.addLayer({id: "campus-fill", type: "fill", source: "campus", paint: {"fill-color": "#6C63FF", "fill-opacity": .05}});
-  map.addLayer({id: "campus-line", type: "line", source: "campus", paint: {"line-color": "#6C63FF", "line-width": 1.5, "line-opacity": .45, "line-dasharray": [3, 2]}});
+  map.addLayer({id: "campus-fill", type: "fill", source: "campus", paint: {"fill-color": "#6C63FF", "fill-opacity": dark ? .09 : .05}});
+  map.addLayer({id: "campus-line", type: "line", source: "campus", paint: {"line-color": dark ? "#8B7DFF" : "#6C63FF", "line-width": 1.5, "line-opacity": .45, "line-dasharray": [3, 2]}});
   map.addSource("bld", {type: "geojson", data: D.buildings});
   map.addLayer({id: "bld", type: "fill-extrusion", source: "bld", paint: {
-    "fill-extrusion-color": colorExpr(), "fill-extrusion-height": ["get", "h"], "fill-extrusion-opacity": .88}});
+    "fill-extrusion-color": colorExpr(), "fill-extrusion-height": ["get", "h"], "fill-extrusion-opacity": dark ? .92 : .88}});
   map.addLayer({id: "bld-sel", type: "fill-extrusion", source: "bld", filter: ["==", ["get", "id"], ""], paint: {
     "fill-extrusion-color": "#FF6D00", "fill-extrusion-height": ["+", ["get", "h"], .5], "fill-extrusion-opacity": .95}});
   map.addSource("route", {type: "geojson", data: {type: "FeatureCollection", features: []}});
   map.addLayer({id: "route-case", type: "line", source: "route", layout: {"line-cap": "round", "line-join": "round"},
-    paint: {"line-color": "#fff", "line-width": 10}});
+    paint: {"line-color": dark ? "#0b0c12" : "#fff", "line-width": 10}});
   map.addLayer({id: "route", type: "line", source: "route", layout: {"line-cap": "round", "line-join": "round"},
-    paint: {"line-color": ["case", ["==", ["get", "mode"], "bike"], "#188038", "#1A73E8"], "line-width": 6}});
+    paint: {"line-color": ["case", ["==", ["get", "mode"], "bike"], dark ? "#4ddb7e" : "#188038", dark ? "#8ab4f8" : "#1A73E8"], "line-width": 6}});
   map.addSource("labels", {type: "geojson", data: {type: "FeatureCollection", features: D.places.map(p => ({type: "Feature",
     properties: {id: p.id, t: short(p), c: p.cat, k: p.cat === "teach" || p.cat === "lib" || p.cat === "food" ? 0 : 1},
     geometry: {type: "Point", coordinates: p.c}}))}});
   map.addLayer({id: "labels", type: "symbol", source: "labels", minzoom: 15.2, layout: {
     "text-field": ["get", "t"], "text-font": ["Noto Sans Bold"], "text-size": ["interpolate", ["linear"], ["zoom"], 15, 11, 18, 14],
     "text-max-width": 7, "symbol-sort-key": ["get", "k"], "text-padding": 3},
-    paint: {"text-color": ["match", ["get", "c"], ...Object.entries(CAT).flat(), "#555"], "text-halo-color": "#fff", "text-halo-width": 1.6}});
+    paint: {"text-color": ["match", ["get", "c"], ...Object.entries(CAT).flat(), dark ? "#c8ccd6" : "#555"],
+      "text-halo-color": dark ? "#12131a" : "#fff", "text-halo-width": 1.6}});
+}
+let mapEventsBound = false;
+function bindMapEvents() {  // 只綁一次（圖層事件在換樣式重加圖層後仍有效，不需重綁）
+  if (mapEventsBound) return; mapEventsBound = true;
   map.on("click", "bld", e => { const id = e.features[0].properties.id; if (id) tapPlace(id); });
   map.on("click", "labels", e => tapPlace(e.features[0].properties.id));
   for (const l of ["bld", "labels"]) {
     map.on("mouseenter", l, e => { if (e.features[0].properties.id) map.getCanvas().style.cursor = "pointer"; });
     map.on("mouseleave", l, () => { map.getCanvas().style.cursor = ""; });
   }
+}
+function setupLayers() {
+  addLayers(); bindMapEvents();
   if (CFG.nav && P[CFG.nav]) startNav(CFG.nav);  // 從別的頁面帶著目的地過來：直接開始導航
   else if (CFG.preset && P[CFG.preset.id]) { st.dest = CFG.preset.id; showPlace(st.dest, true); }
+}
+// 換深 / 淺色底圖：重設樣式後重加圖層，並還原目前的分類過濾 / 選取 / 路線
+function applyMapTheme() {
+  if (!map) return;
+  const want = dark ? DARK_STYLE : LIGHT_STYLE;
+  if (map.__themeStyle === want) return;
+  map.__themeStyle = want;
+  map.setStyle(want);
+  map.once("styledata", () => {
+    addLayers();
+    if (st.cat && map.getLayer("labels")) map.setFilter("labels", ["==", ["get", "c"], st.cat]);
+    select(st.dest);
+    if (st.view === "route") drawRoute(computeRoute());
+  });
+}
+// 外層主題可能被使用者從 ⋮ 選單即時切換（純前端，Python 不會重跑），所以輪詢外層背景亮度，一變就跟著換
+function startThemeWatch() {
+  setInterval(() => {
+    if (document.visibilityState === "hidden") return;
+    const d = readDark();
+    if (d !== dark) { dark = d; document.documentElement.classList.toggle("dark", dark); applyMapTheme(); }
+  }, 1200);
 }
 function startNav(id) {
   st.dest = id; st.origin = me ? "me" : null; select(id);

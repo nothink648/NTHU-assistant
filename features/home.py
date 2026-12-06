@@ -17,7 +17,7 @@ from config import TZ, app_title, now_tw
 from core.auth import username
 from core.devtools import skew_ms
 from core.i18n import fmt_day, is_en, lang, t, tr, weekday
-from core.icons import icon
+from core.icons import before_css, has as has_icon, icon
 from core.nav import goto
 from core.ui import badge, card, empty, esc, hero, html, static_page
 from features.base import Feature
@@ -98,7 +98,7 @@ HOME_CSS = """<style>
 
 /* 可點的格子：透明按鈕蓋滿整格；餐廳每一列有自己的按鈕，疊在卡片按鈕上面 */
 :is([class*="st-key-hc_"],[class*="st-key-hs_"],.st-key-hl_cal,[class*="st-key-hf_"]){position:relative}
-[class*="st-key-go_"]{position:absolute!important;inset:0;z-index:3;margin:0!important}
+[class*="st-key-go_"]{position:absolute!important;inset:0;width:auto!important;height:auto!important;z-index:3;margin:0!important}
 [class*="st-key-go_f_"]{z-index:4}
 [class*="st-key-go_"] div,[class*="st-key-go_"] button{width:100%!important;height:100%!important;min-height:0}
 [class*="st-key-go_"] button{opacity:0;cursor:pointer;padding:0;border:0}
@@ -109,14 +109,37 @@ HOME_CSS = """<style>
 .st-key-hl_cal:hover .mq{box-shadow:0 0 0 1px var(--acc)}
 
 /* 營業中餐廳：卡片拆成標題 + 每列一個容器，外框畫在容器上 */
-.st-key-hc_food{gap:0;background:var(--card-bg);border:1px solid var(--line);border-radius:16px;padding:16px 18px;
+.st-key-hc_food,.st-key-hc_cls{gap:0;background:var(--card-bg);border:1px solid var(--line);border-radius:16px;padding:16px 18px;
   box-shadow:0 6px 22px rgba(30,20,90,.07);animation:popIn .45s var(--ease) both;animation-delay:.24s;
   transition:transform .25s var(--ease),box-shadow .25s ease,border-color .25s ease}
-.st-key-hc_food:hover{transform:translateY(-3px);box-shadow:0 12px 26px rgba(108,99,255,.16);border-color:var(--acc)}
+.st-key-hc_food:hover,.st-key-hc_cls:hover{transform:translateY(-3px);box-shadow:0 12px 26px rgba(108,99,255,.16);border-color:var(--acc)}
 .st-key-hc_food .row{margin:0 -6px}
+.st-key-hc_cls{animation-delay:0s}  /* 今日課程是第一張卡，不延遲 */
+
+/* 今日課程：每堂課一列，上課地點做成可點膠囊（跳地圖導航）；卡片其餘地方點了到課表 */
+.st-key-hc_cls [class*="st-key-hcl_"]{flex-direction:row!important;align-items:center;gap:8px;
+  padding:7px 6px;margin:0 -6px;border-bottom:1px dashed var(--line);border-radius:8px;transition:background .2s ease}
+.st-key-hc_cls [class*="st-key-hcl_"]:last-of-type{border-bottom:none}
+.st-key-hc_cls [class*="st-key-hcl_"]>[data-testid="stElementContainer"]:first-child{flex:1;min-width:0}
+.st-key-hc_cls .crow{display:flex;justify-content:space-between;align-items:center;gap:8px;min-width:0}
+.st-key-hc_cls .crow .t{flex:1;min-width:0;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.st-key-hc_cls .crow .e{color:var(--acc-text);font-weight:600;font-size:.9rem;white-space:nowrap;flex:none}
+.st-key-hc_cls .crow.dim{opacity:.45}
+/* 認不出大樓的教室（南大 / 未知）：接在課名後面的淡色純文字 */
+.st-key-hc_cls .roomflat{margin-left:8px;font-size:.85rem;font-weight:500;opacity:.6;white-space:nowrap}
+.st-key-hc_cls .roomflat .ico{width:1em;height:1em;margin-right:2px;vertical-align:-.12em}
+/* 地點膠囊：浮在整張卡片透明按鈕之上（z-index 4 > 3）才點得到地圖導航 */
+.st-key-hc_cls [class*="st-key-clnav_"]{position:relative;z-index:4;width:auto!important;margin:0!important;flex:none}
+.st-key-hc_cls [class*="st-key-clnav_"]>div{width:auto!important}
+.st-key-hc_cls [class*="st-key-clnav_"] button{min-height:0;padding:3px 11px;border-radius:999px;
+  background:var(--acc-soft);border:1px solid var(--acc-line);color:var(--acc-text);font-size:.82rem;font-weight:700;
+  white-space:nowrap;line-height:1.5;cursor:pointer;transition:background .2s ease,color .2s ease,transform .15s ease}
+.st-key-hc_cls [class*="st-key-clnav_"] button:hover{background:var(--acc);color:#fff;border-color:var(--acc);transform:translateY(-1px)}
+.st-key-hc_cls [class*="st-key-clnav_"] button p{margin:0;font-weight:700}
+.st-key-hc_cls [class*="st-key-clnav_"] button:focus-visible{box-shadow:0 0 0 2px var(--acc)}
 /* Streamlit 的 markdown 底部有 -1rem，平常靠區塊間距抵掉；這裡間距是 0，要歸零才不會疊在一起 */
 :is(.st-key-hc_food,[class*="st-key-hc_"],[class*="st-key-hs_"],.st-key-hl_cal) [data-testid="stMarkdownContainer"]{margin-bottom:0}
-.st-key-hc_food .foot{margin-top:auto;padding-top:8px}
+:is(.st-key-hc_food,.st-key-hc_cls) .foot{margin-top:auto;padding-top:8px}
 
 @media (max-width:900px){.st-key-home_stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:640px){.st-key-home_grid{grid-template-columns:minmax(0,1fr)}}
@@ -287,27 +310,41 @@ def stats_strip(now: datetime) -> list[str]:
 
 
 # ---------- 卡片 ----------
-def class_summary(now: datetime) -> str:
+def class_box(now: datetime) -> None:
+    """今日課程：每堂課一列，上課地點做成可點的膠囊——按了跳到校園地圖並直接導航過去
+    （認得出大樓的才可點；南大校區 / 認不出來的顯示成純文字）。卡片其餘地方點了到課表。"""
     head = _head((icon("calendar") or "📆 ") + t("今日課程", "Today's classes"), badge(weekday(now.weekday())))
     items = today_classes(now)
-    if not items:
-        return card(head + _grow(empty("😎", t("今天沒有課", "No classes today"))))
     cur = now.hour * 60 + now.minute
-    rows = []
-    for s, c in items:
-        done = to_min(s["end"]) <= cur
-        live = to_min(s["start"]) <= cur < to_min(s["end"])
-        room = f'<span class="muted">　{icon("pin")}{esc(s["room"])}</span>' if s.get("room") else ""
-        tag = " " + badge(t("上課中", "Now"), "#2E9E6A", live=True) if live else ""
-        rows.append(f'<div class="row {"dim" if done else ""}"><span class="t">{esc(c["name"])}{room}</span>'
-                    f'<span class="e">{s["start"]}–{s["end"]}{tag}</span></div>')
-    finished = sum(to_min(s["end"]) <= cur for s, _ in items)
-    pct = round(finished / len(items) * 100)
-    bar = (f'<div class="foot"><div class="progress" title="{t("今日進度", "Progress")} {finished}/{len(items)}">'
-           f'<i style="width:{pct}%"></i></div>'
-           f'<div class="muted" style="margin-top:4px">'
-           f'{t(f"已上完 {finished} / {len(items)} 堂", f"{finished} of {len(items)} classes done")}</div></div>')
-    return card(head + _grow("".join(rows)) + bar)
+    with st.container(key="hc_cls"):
+        if not items:
+            html(head + _grow(empty("😎", t("今天沒有課", "No classes today"))))
+        else:
+            html(head)
+            for i, (s, c) in enumerate(items):
+                done = to_min(s["end"]) <= cur
+                live = to_min(s["start"]) <= cur < to_min(s["end"])
+                tag = " " + badge(t("上課中", "Now"), "#2E9E6A", live=True) if live else ""
+                room = s.get("room", "")
+                pid = room_place(room) if room else None
+                nav = bool(room) and pid is not None and pid != "off"  # 認得出大樓才做成可按膠囊
+                # 認不出的教室（南大 / 未知）直接接在課名後面（純文字）；可導航的則不放這、改用右側膠囊
+                room_html = f'<span class="roomflat">{icon("pin")}{esc(room)}</span>' if room and not nav else ""
+                with st.container(key=f"hcl_{i}"):
+                    html(f'<div class="crow {"dim" if done else ""}"><span class="t">{esc(c["name"])}{room_html}</span>'
+                         f'<span class="e">{s["start"]}–{s["end"]}{tag}</span></div>')
+                    if nav:  # 上課地點：按了跳到校園地圖並直接導航過去
+                        label = room if has_icon("pin") else f"📍 {room}"  # 有圖時 pin 由 CSS 畫在前面
+                        if st.button(label, key=f"clnav_{i}", help=t("在校園地圖導航過去", "Navigate there on the campus map")):
+                            goto("map", map_nav=pid)
+            finished = sum(to_min(s["end"]) <= cur for s, _ in items)
+            pct = round(finished / len(items) * 100)
+            html(f'<div class="foot"><div class="progress" title="{t("今日進度", "Progress")} {finished}/{len(items)}">'
+                 f'<i style="width:{pct}%"></i></div>'
+                 f'<div class="muted" style="margin-top:4px">'
+                 f'{t(f"已上完 {finished} / {len(items)} 堂", f"{finished} of {len(items)} classes done")}</div></div>')
+        if st.button(t("前往課表", "Open Timetable"), key="go_cls"):  # 蓋滿整張卡片的透明按鈕（膠囊之外）
+            goto("timetable")
 
 
 def exam_summary(now: datetime) -> str:
@@ -391,7 +428,9 @@ def _linked(key: str, markup: str, slug: str, text: str, **state) -> None:
 
 def render() -> None:
     now = now_tw()
-    html(HOME_CSS.replace("\n", ""))  # 壓成一行：多行時 Markdown 會把 [class*=…] 的 * 當成格式，CSS 變成文字
+    # 今日課程地點膠囊的 pin 圖示：用專案的自訂圖（和其他按鈕一致），沒有圖檔時由 class_box 退回 📍 emoji
+    pin_css = before_css('.st-key-hc_cls [class*="st-key-clnav_"] button p', "pin", size="1em")
+    html((HOME_CSS + f"<style>{pin_css}</style>").replace("\n", ""))  # 壓成一行：多行時 Markdown 會把 [class*=…] 的 * 當成格式，CSS 變成文字
     name = username(st.session_state.get("auth_uid"))
     hero_with_next(now, greeting(now, name), f"{fmt_day(now, year=True)}　{now:%H:%M}　·　{app_title()}")
     mq = marquee_html(now.date())  # 學校行事曆接下來的一個事件；API 與暫存都沒有資料時不顯示
@@ -405,7 +444,7 @@ def render() -> None:
         _linked("hs_exam", exam, "exams", t("前往考試 / 作業清單", "Open upcoming exams & homework"), **to_list)
         _linked("hs_food", food, "food", t("前往校園餐廳", "Open Restaurants"))
     with st.container(key="home_grid"):
-        _linked("hc_cls", class_summary(now), "timetable", t("前往課表", "Open Timetable"))
+        class_box(now)
         _linked("hc_exam", exam_summary(now), "exams", t("前往考試 / 作業清單", "Open upcoming exams & homework"), **to_list)
         _linked("hc_bus", bus_summary(now), "bus", t("前往公車班表", "Open Campus Bus"))
         food_box(now)

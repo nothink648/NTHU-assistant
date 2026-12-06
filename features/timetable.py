@@ -422,6 +422,8 @@ def _catalog_lookup() -> None:
         sem = c1.selectbox(t("學期", "Semester"), semesters, format_func=semester_label, key="tt_sem")
         q = c2.text_input(t("課號 / 課名 / 老師", "Course no. / name / teacher"), key="tt_q",
                           placeholder=t("例如：CS 233601、離散數學、微積分 顏東勇", "e.g. CS 233601, Discrete Mathematics"))
+        # 範例教學：直接固定展示在輸入框下方（不收合）
+        _search_tutorial()
         if not q.strip():
             _search_help()
             return
@@ -463,6 +465,66 @@ def _search_help() -> None:
           "・Several keywords separated by spaces must all match, e.g. Calculus 顏東勇"),
     ]
     st.caption("  \n".join(lines))
+
+
+# 自動帶入教學：把官方課表的一格「還原 + 標號」，對應到搜尋框該打什麼。用 app 既有主題變數（currentColor 自動深淺）
+_TUTORIAL_CSS = """<style>
+.ttut{font-size:.9rem;line-height:1.55}
+.ttut .cap{font-weight:700;margin:0 0 6px;color:var(--acc-text)}
+.ttut .wrap{display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap}
+.ttut .col{flex:1 1 230px;min-width:0}
+.ttut .blk{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--card-bg);max-width:290px}
+.ttut .blk .day{background:var(--acc-soft);color:var(--acc-text);font-weight:800;text-align:center;padding:6px 8px;border-bottom:1px solid var(--line)}
+.ttut .blk .rows{padding:11px 12px;display:flex;flex-direction:column;gap:8px}
+.ttut .row{display:flex;align-items:center;gap:9px}
+.ttut .row .tx{flex:1;min-width:0;text-align:center}
+.ttut .row.dim{opacity:.5}
+.ttut .sem{opacity:.42;font-weight:400}
+.ttut .num{flex:none;width:21px;height:21px;border-radius:50%;background:var(--acc);color:#fff;font-size:.74rem;font-weight:800;display:grid;place-items:center}
+.ttut .num.alt{background:transparent;color:var(--acc-text);border:1.5px solid var(--acc-line)}
+.ttut ul{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:9px}
+.ttut li{display:flex;gap:9px;align-items:flex-start}
+.ttut li .num{margin-top:1px}
+.ttut li .tx{flex:1;min-width:0}
+.ttut code{background:var(--acc-soft);color:var(--acc-text);padding:1px 7px;border-radius:6px;font-weight:700;font-size:.86em;white-space:nowrap}
+.ttut s{opacity:.5}
+.ttut .tip{margin-top:12px;background:var(--acc-soft);border:1px solid var(--acc-line);border-radius:10px;padding:8px 11px;color:var(--acc-text);font-size:.85rem}
+@media (max-width:560px){.ttut .blk{max-width:none}}
+</style>"""
+
+
+def _search_tutorial() -> None:
+    """看著官方課表的一格，示範要在搜尋框填什麼才找得到課。"""
+    block = (
+        '<div class="blk"><div class="day">星期二　TUE</div><div class="rows">'
+        '<div class="row"><span class="num">1</span><div class="tx"><span class="sem">11510</span><b>PHYS 113304</b></div></div>'
+        '<div class="row"><span class="num">2</span><div class="tx">普通物理 B 一</div></div>'
+        '<div class="row dim"><span class="num alt">·</span><div class="tx">DELTA 台達 107</div></div>'
+        '<div class="row"><span class="num">3</span><div class="tx">General Physics B (I)</div></div>'
+        '</div></div>')
+    items = [
+        ('1', t("課號 <code>PHYS 113304</code>——前面的 <s>11510</s> 是學期代碼，<b>不用打</b>；"
+                "只打開頭 <code>PHYS 1133</code> 也找得到",
+                "Course no. <code>PHYS 113304</code> — the <s>11510</s> prefix is the semester, "
+                "<b>skip it</b>; a prefix like <code>PHYS 1133</code> works too")),
+        ('2', t("中文課名 <code>普通物理</code>（打一部分就好）", "Chinese name <code>普通物理</code> (part of it is fine)")),
+        ('3', t("英文課名 <code>General Physics</code>", "English name <code>General Physics</code>")),
+        ('alt', t("也可以用<b>老師名字</b>搜",
+                  "or search by the <b>teacher's name</b>")),
+    ]
+    lis = "".join(
+        f'<li><span class="num {"alt" if k == "alt" else ""}">{"+" if k == "alt" else k}</span>'
+        f'<div class="tx">{txt}</div></li>' for k, txt in items)
+    body = (
+        '<div class="ttut">' + _TUTORIAL_CSS + '<div class="wrap">'
+        '<div class="col" style="flex:0 1 290px">'
+        f'<div class="cap">{t("你的課表會長這樣 👇", "Your timetable shows a block like this 👇")}</div>{block}</div>'
+        '<div class="col">'
+        f'<div class="cap">{t("在搜尋框輸入其中一種，選到課按「加入課表」：", "Type any one of these, then pick the course and tap Add:")}</div>'
+        f'<ul>{lis}</ul>'
+        f'<div class="tip">{t("教室（DELTA 台達 107）不用自己打——選到課程後，教室、上課星期與節次都會一起自動帶入。", "You don\'t type the room (DELTA 台達 107): once you pick the course, its room, days and periods are all filled in automatically.")}</div>'
+        '</div></div></div>')
+    html(body)
 
 
 def _show_msgs(key: str) -> None:
