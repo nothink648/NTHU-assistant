@@ -1,7 +1,8 @@
 {
-  // Ruff：Python 存檔時自動排版（規則在 NTHU-assistant/ruff.toml）
+  // Ruff：Python 存檔時自動排版（規則在 ruff.toml）
   "[python]": {
     "editor.defaultFormatter": "charliermarsh.ruff",
     "editor.formatOnSave": true
-  }
+  },
+  "python-envs.defaultEnvManager": "ms-python.python:system"
 }
