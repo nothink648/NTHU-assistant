@@ -12,6 +12,7 @@
 """
 from __future__ import annotations
 
+import json
 import random
 import re
 import uuid
@@ -571,6 +572,54 @@ def _open_dialog(mine: list[dict]) -> None:
     st.dialog(t("新增我的校外餐廳", "Add my own off-campus places"), width="large")(_my_places_dialog)(mine)
 
 
+def _fab_tip_css() -> str:
+    """浮動按鈕上方的小對話框「新增校外餐廳」：讓人知道這顆按鈕是加校外的店。
+    用 ::before / ::after 畫在按鈕的外框上，跟著按鈕一起出現 / 隱藏（有彈出視窗、手機側邊欄展開時都會藏起來）；
+    pointer-events:none，不會擋到點擊。手機上字更小、離按鈕更近。"""
+    k = ".st-key-food_add_fab"
+    text = json.dumps(t("新增校外餐廳", "Add off-campus places"), ensure_ascii=False)  # 當成 CSS 字串，引號會正確跳脫
+    return (f"{k}::before{{content:{text};position:absolute;right:0;bottom:calc(100% + 9px);white-space:nowrap;"
+            "background:linear-gradient(135deg,#6C63FF,#8B7DFF);color:#fff;font-size:.78rem;font-weight:600;line-height:1.2;"
+            "padding:5px 10px;border-radius:10px;box-shadow:0 4px 12px rgba(108,99,255,.35);pointer-events:none;"
+            "animation:fabTipIn .35s ease both}"
+            f"{k}::after{{content:'';position:absolute;right:20px;bottom:calc(100% + 4px);width:10px;height:10px;"
+            "background:#7C72FF;transform:rotate(45deg);border-radius:2px;pointer-events:none;animation:fabTipIn .35s ease both}"
+            "@keyframes fabTipIn{from{opacity:0;translate:0 4px}to{opacity:1;translate:0 0}}"
+            "@media (prefers-reduced-motion:reduce){" f"{k}::before,{k}::after{{animation:none}}}}"
+            "@media (max-width:640px){"
+            f"{k}::before{{font-size:.68rem;padding:3px 7px;border-radius:8px;bottom:calc(100% + 6px)}}"
+            f"{k}::after{{width:7px;height:7px;right:17px;bottom:calc(100% + 3px)}}}}"
+            # 電腦（有滑鼠的裝置）：滑鼠移到按鈕上再離開後淡出（body 的 food-tip-off 由 _fab_tip_js 加上）。
+            # 手機、平板沒有 hover，不套用這條規則，提示一直顯示。
+            "@keyframes fabTipOut{from{opacity:1}to{opacity:0;translate:0 4px}}"
+            "@media (hover:hover) and (pointer:fine){"
+            f"body.food-tip-off {k}::before,body.food-tip-off {k}::after{{animation:fabTipOut .25s ease forwards}}}}"
+            "@media (hover:hover) and (pointer:fine) and (prefers-reduced-motion:reduce){"
+            f"body.food-tip-off {k}::before,body.food-tip-off {k}::after{{animation:none;opacity:0}}}}")
+
+
+# 裝到外層頁面執行：滑鼠移到「新增餐廳」按鈕上、再移開時，在 body 加上 food-tip-off（CSS 讓提示淡出）。
+# 用事件委派掛在 document 上（只掛一次），Streamlit 重畫按鈕也不會失效。
+# 每次進到餐廳頁（這個 iframe 重新掛上）先拿掉 food-tip-off，所以每次打開頁面提示都會再出現。
+_FAB_TIP_JS = r"""(function(){
+var d=document,K='.st-key-food_add_fab';d.body.classList.remove('food-tip-off');
+if(window.__foodTip){return;}window.__foodTip=true;
+d.addEventListener('mouseout',function(e){
+  var f=e.target&&e.target.closest?e.target.closest(K):null;if(!f){return;}
+  if(e.relatedTarget&&f.contains(e.relatedTarget)){return;}  /* 還在按鈕範圍內移動，不算離開 */
+  d.body.classList.add('food-tip-off');
+});
+})();"""
+
+
+def _fab_tip_js() -> None:
+    st.iframe(
+        "<script>/* nthu_assistant_sfoodtip：core/ui.py 依這個字串把 iframe 藏起來，不佔版面 */"
+        "(function(){const doc=window.parent.document;const s=doc.createElement('script');"
+        f"s.textContent={json.dumps(_FAB_TIP_JS)};doc.head.appendChild(s);s.remove();}})();</script>",
+        height=1)
+
+
 def _add_fab(mine: list[dict]) -> None:
     """右下角浮動按鈕：按了跳出新增 / 管理我的校外餐廳視窗。樣式在 render() 的 fab_css。"""
     tip = t("新增 / 管理我的校外餐廳", "Add or manage my off-campus places")
@@ -649,7 +698,8 @@ def _roulette(rests: list[dict], stats: dict[str, dict], buildings: list[str]) -
 def render() -> None:
     # _CSS 用 % 格式化過，fab_css 的內容（含 50% 等）另外接上去
     # level=1：往上抬一格，避開 Streamlit Cloud 右下角的「Manage app」/ 託管標誌
-    html(_CSS.replace("</style>", fab_css("food_add_fab", "add", level=1) + "</style>"))
+    html(_CSS.replace("</style>", fab_css("food_add_fab", "add", level=1) + _fab_tip_css() + "</style>"))
+    _fab_tip_js()  # 放在頁面最前面：位置固定，重畫時這個 iframe 不會被重新掛上（否則提示會一直重新出現）
     hero(t("校園餐廳", "Restaurants"), t("營業時間一覽　·　選擇困難就交給轉盤", "Opening hours　·　Can't decide? Spin the wheel"), "food")
     if "food_flash" in st.session_state:
         st.toast(st.session_state.pop("food_flash"), icon=":material/check_box:")

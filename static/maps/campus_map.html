@@ -14,11 +14,16 @@
   /* 上方：搜尋列 + 分類 */
   #top{position:absolute;left:10px;right:10px;top:10px;z-index:5;max-width:420px;pointer-events:none}
   #top>*{pointer-events:auto}
-  .search{display:flex;align-items:center;gap:8px;background:var(--bg);border-radius:24px;padding:0 6px 0 14px;height:46px;
+  .search{display:flex;align-items:center;gap:4px;background:var(--bg);border-radius:24px;padding:0 6px;height:46px;
     box-shadow:0 2px 6px rgba(60,64,67,.3),0 1px 2px rgba(60,64,67,.15)}
   .search input{flex:1;min-width:0;border:0;outline:0;font-size:15px;background:transparent;color:var(--txt)}
-  .search .ic{font-size:18px;opacity:.6}
   .search button{border:0;background:transparent;font-size:18px;width:34px;height:34px;border-radius:50%;cursor:pointer;color:var(--sub)}
+  /* 搜尋列左邊的 ☰：打開分類清單；有選分類時右上角顯示該分類顏色的小圓點 */
+  #bmenu{position:relative;flex:none;width:38px;height:38px;display:grid;place-items:center}
+  #bmenu:hover,#bmenu[aria-expanded="true"]{background:#f1f3f4}
+  #bmenu svg{width:20px;height:20px}
+  #bmenu .dot{position:absolute;top:6px;right:5px;width:9px;height:9px;border-radius:50%;border:2px solid var(--bg);display:none}
+  #bmenu .dot.on{display:block}
   #results{margin-top:6px;background:var(--bg);border-radius:14px;box-shadow:0 4px 14px rgba(60,64,67,.25);max-height:280px;overflow:auto;display:none}
   #results.on{display:block}
   .res{display:flex;gap:10px;align-items:center;padding:9px 14px;cursor:pointer;border-bottom:1px solid #f1f1f4;font-size:14px}
@@ -26,12 +31,18 @@
   .res:hover,.res.kb{background:#f3f2ff}
   .res .dot{flex:none;width:10px;height:10px;border-radius:50%}
   .res small{display:block;color:var(--sub);font-size:12px}
-  .chips{display:flex;gap:6px;margin-top:8px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
-  .chips::-webkit-scrollbar{display:none}
-  .chip{flex:none;border:0;background:var(--bg);border-radius:16px;padding:6px 12px;font-size:13px;cursor:pointer;color:var(--txt);
-    box-shadow:0 1px 4px rgba(60,64,67,.28);display:flex;align-items:center;gap:6px;white-space:nowrap}
-  .chip i{width:9px;height:9px;border-radius:50%;display:inline-block}
+  /* 分類清單（按 ☰ 展開） */
+  .chips{display:none;margin-top:6px;background:var(--bg);border-radius:14px;box-shadow:0 4px 14px rgba(60,64,67,.25);
+    padding:6px;max-height:320px;overflow:auto}
+  .chips.on{display:block}
+  .chips .hd{font-size:12px;color:var(--sub);padding:4px 10px 6px}
+  .chip{width:100%;border:0;background:transparent;border-radius:10px;padding:9px 10px;font-size:14px;cursor:pointer;color:var(--txt);
+    display:flex;align-items:center;gap:10px;text-align:left}
+  .chip:hover{background:#f3f2ff}
+  .chip i{flex:none;width:10px;height:10px;border-radius:50%;display:inline-block}
+  .chip b{margin-left:auto;font-weight:700;visibility:hidden}
   .chip.on{background:#e8e6ff;color:#3d35c9;font-weight:600}
+  .chip.on b{visibility:visible}
   /* 右下：地圖按鈕 */
   #ctl{position:absolute;right:10px;z-index:4;display:flex;flex-direction:column;gap:8px;transition:bottom .25s ease}
   #ctl button{width:40px;height:40px;border:0;border-radius:50%;background:var(--bg);box-shadow:0 2px 6px rgba(60,64,67,.3);
@@ -77,8 +88,10 @@
   html.dark #results{box-shadow:0 6px 20px rgba(0,0,0,.6)}
   html.dark .res{border-bottom-color:#2e2f3a}
   html.dark .res:hover,html.dark .res.kb{background:#2f3040}
-  html.dark .chip{box-shadow:0 1px 6px rgba(0,0,0,.5)}
+  html.dark .chips{box-shadow:0 6px 20px rgba(0,0,0,.6)}
+  html.dark .chip:hover{background:#2f3040}
   html.dark .chip.on{background:#3a337a;color:#cdc6ff}
+  html.dark #bmenu:hover,html.dark #bmenu[aria-expanded="true"]{background:#2f3140}
   html.dark #ctl button{color:#cfd2dc;box-shadow:0 2px 8px rgba(0,0,0,.55)}
   html.dark #ctl button.on{color:var(--blue)}
   html.dark #sheet{box-shadow:0 -2px 16px rgba(0,0,0,.6)}
@@ -113,7 +126,10 @@
   <div id="map"></div>
   <div id="top">
     <div class="search">
-      <span class="ic">🔍</span>
+      <button id="bmenu" title="" aria-expanded="false" aria-controls="chips">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        <i class="dot" id="bdot"></i>
+      </button>
       <input id="q" type="search" autocomplete="off">
       <button id="qx" title="" style="display:none">✕</button>
     </div>
@@ -272,14 +288,32 @@ $("q").addEventListener("focus", () => { if ($("q").value || st.cat) showResults
 $("q").addEventListener("keydown", e => { if (e.key === "Enter") { const r = search($("q").value, st.cat); if (r[0]) pickResult(r[0].id); } if (e.key === "Escape") hideResults(); });
 $("qx").onclick = () => { $("q").value = ""; $("qx").style.display = "none"; hideResults(); };
 
+// ---------- 分類清單：按搜尋列左邊的 ☰ 展開，選一個分類就篩選地圖並列出該分類的大樓；再點一次同一個分類取消 ----------
+function toggleMenu(open) {
+  open = open === undefined ? !$("chips").classList.contains("on") : open;
+  if (open && !$("chips").querySelector(".chip")) return;  // 地圖資料還沒載入（或載入失敗）時沒有分類可選
+  $("chips").classList.toggle("on", open);
+  $("bmenu").setAttribute("aria-expanded", open);
+  if (open) hideResults();
+}
+$("bmenu").title = S.cats || "";
+$("bmenu").onclick = e => { e.stopPropagation(); toggleMenu(); };
+$("q").addEventListener("focus", () => toggleMenu(false));
+document.addEventListener("keydown", e => { if (e.key === "Escape") toggleMenu(false); });
+document.addEventListener("pointerdown", e => { if (!$("top").contains(e.target)) toggleMenu(false); });  // 點地圖等其他地方就收起
+
 function drawChips() {
   const cats = [["teach", S.cTeach], ["lib", S.cLib], ["food", S.cFood], ["dorm", S.cDorm], ["sport", S.cSport], ["admin", S.cAdmin]];
-  $("chips").innerHTML = cats.map(([k, l]) => `<button class="chip" data-c="${k}"><i style="background:${CAT[k]}"></i>${esc(l)}</button>`).join("");
+  $("chips").innerHTML = (S.cats ? `<div class="hd">${esc(S.cats)}</div>` : "")
+    + cats.map(([k, l]) => `<button class="chip" data-c="${k}"><i style="background:${CAT[k]}"></i>${esc(l)}<b>✓</b></button>`).join("");
   $("chips").querySelectorAll(".chip").forEach(b => b.onclick = () => {
     st.cat = st.cat === b.dataset.c ? null : b.dataset.c;
     $("chips").querySelectorAll(".chip").forEach(x => x.classList.toggle("on", x.dataset.c === st.cat));
+    $("bdot").classList.toggle("on", !!st.cat);
+    if (st.cat) $("bdot").style.background = CAT[st.cat];
     if (map && map.getLayer("bld")) map.setPaintProperty("bld", "fill-extrusion-color", colorExpr());
     if (map && map.getLayer("labels")) map.setFilter("labels", st.cat ? ["==", ["get", "c"], st.cat] : null);
+    toggleMenu(false);
     if (st.cat) showResults(search($("q").value, st.cat)); else hideResults();
   });
 }

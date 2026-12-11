@@ -197,7 +197,7 @@ def map_strings() -> dict[str, str]:
         "noMatch": ("找不到符合的大樓", "No matching buildings"),
         "cTeach": ("教學研究", "Teaching"), "cLib": ("圖書館", "Library"), "cFood": ("餐飲", "Food"),
         "cDorm": ("宿舍", "Dorms"), "cSport": ("運動", "Sports"), "cAdmin": ("行政服務", "Services"),
-        "cOther": ("其他", "Other"),
+        "cOther": ("其他", "Other"), "cats": ("依分類瀏覽", "Browse by category"),
         "floors": ("{n} 層樓", "{n} floors"), "directions": ("路線", "Directions"), "asStart": ("設為起點", "Start here"),
         "presetHint": ("已幫你選好下一堂課的大樓，按「路線」看要走多久。",
                        "Your next class's building is selected. Tap Directions to see how long it takes."),
