@@ -481,6 +481,7 @@
   "Join": "Gabung",
   "All done!": "Semua selesai!",
   "No tasks yet": "Belum ada tugas",
+  "API limit reached": "Batas API tercapai",
   "Add a task": "Tambah tugas",
   "Task": "Tugas",
   "Assigned to": "Ditugaskan ke",

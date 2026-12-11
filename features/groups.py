@@ -23,7 +23,7 @@ from core.avatar import GRADIENTS, avatar_html, user_colors
 from core.i18n import fmt_day, t
 from core.icons import has, icon, label
 from core.storage import load_json, save_json
-from core.ui import badge, card, empty, esc, fab_css, html
+from core.ui import badge, card, empty, esc, fab_css, fab_tip_css, fab_tip_js, html
 from features.base import Feature
 
 GROUPS_FILE = "groups.json"
@@ -35,6 +35,7 @@ MAX_TASKS = 200
 NAME_MAX, GOAL_MAX, TASK_MAX, NOTE_MAX = 30, 200, 60, 300
 LOG_KEEP = 60
 NUDGE_GAP = timedelta(hours=1)
+GRP_FAB_PX = 62  # 「新增小目標」浮動按鈕在電腦版的直徑（手機一律 42px，見 core/ui.py 的 fab_css）
 DONE, TODO, LATE = "#2E9E6A", "#6C63FF", "#E5486F"
 
 _CSS = """<style>
@@ -950,7 +951,10 @@ def render() -> None:
     html(_CSS)
     # 新增小目標的浮動鈕：level=1 跟餐廳頁一樣往上抬一格，避開 Streamlit Cloud 右下角的「Manage app」；面板打開時藏起來
     html(_PANEL_CSS.replace("\n", "").replace(
-        "</style>", fab_css("grp_add_fab", "add", level=1) + "body:has(.st-key-grp_panel) .st-key-grp_add_fab{display:none}</style>"))
+        "</style>", fab_css("grp_add_fab", "add", level=1, size=GRP_FAB_PX)
+        + fab_tip_css("grp_add_fab", t("新增小目標", "Add a task"), size=GRP_FAB_PX)
+        + "body:has(.st-key-grp_panel) .st-key-grp_add_fab{display:none}</style>"))
+    fab_tip_js("grp_add_fab")  # 電腦版：滑過按鈕再離開後收起提示（放在前面，位置固定）
     if "grp_flash" in ss:
         ok, msg = ss.pop("grp_flash")
         st.toast(msg, icon=":material/check_box:" if ok else ":material/error:")

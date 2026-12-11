@@ -111,10 +111,21 @@ def _call(method: str, path: str, key: str, body: dict | None = None, mask: str 
             return json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as e:  # 把 Google 的錯誤訊息帶出來（金鑰錯誤、沒開 API…）
         try:
-            msg = json.loads(e.read().decode("utf-8")).get("error", {}).get("message", "")
+            err = json.loads(e.read().decode("utf-8")).get("error", {})
         except (ValueError, OSError):
-            msg = ""
+            err = {}
+        msg = err.get("message", "")
+        if _over_limit(e.code, err):
+            raise RuntimeError(t("API 達到上限", "API limit reached")) from None
         raise RuntimeError(f"Google Places API {e.code}: {msg or e.reason}") from None
+
+
+def _over_limit(code: int, err: dict) -> bool:
+    """Google 回報用量用完（示範金鑰的每日上限、每分鐘次數上限、帳單額度）：HTTP 429 或 RESOURCE_EXHAUSTED，
+    有些情況是 403 + 訊息裡寫 quota / limit exceeded。"""
+    text = f"{err.get('status', '')} {err.get('message', '')}".lower()
+    return (code == 429 or "resource_exhausted" in text
+            or (code == 403 and any(w in text for w in ("quota", "limit exceeded", "rate limit"))))
 
 
 def _lang() -> str:

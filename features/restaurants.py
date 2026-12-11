@@ -12,7 +12,6 @@
 """
 from __future__ import annotations
 
-import json
 import random
 import re
 import uuid
@@ -26,7 +25,7 @@ from core import nthu_api, places
 from core.storage import load_json, load_user_json, save_user_json
 from core.icons import has, icon, label
 from core.nav import scroll_to
-from core.ui import badge, esc, fab_css, hero, html
+from core.ui import badge, esc, fab_css, fab_tip_css, fab_tip_js, hero, html
 from features.base import Feature
 
 DATA_FILE = "restaurants.json"  # 離線備份（API 與暫存都沒有資料時才用）
@@ -38,6 +37,7 @@ SPIN_SECONDS = 4.2  # 轉盤轉動時間
 ROW_PX = 58  # 轉盤每一列高度
 MY_FILE = "my_restaurants.json"  # 個人的校外餐廳
 MY_REFRESH_DAYS = 7  # 從 Google 抓的資料幾天更新一次
+MENU_LABEL = ":material/more_vert:"  # 卡片右上角的 ⋮（新版 Streamlit 用文字「⋮」當標籤時選單會打不開）
 
 CN_DAYS = "一二三四五六日"
 _D = f"[{CN_DAYS}]"
@@ -202,14 +202,39 @@ def my_restaurants(items: list[dict] | None = None) -> list[dict]:
     return out
 
 
+def _upgrade(rec: dict) -> str | None:
+    """沒有金鑰時手動加入的店（沒有 place_id）→ 用當初的 Google 地圖連結向 Google 查詢，補上營業時間、地址、電話、評分，
+    之後就和 Google 來源的店一樣會自動更新。成功回傳 None，失敗回傳錯誤訊息。"""
+    info, err = places.resolve(rec.get("map_url", ""))
+    if err:
+        return err
+    p, err = places.lookup(info, rec.get("name", ""))
+    if err:
+        return err
+    rec.update({k: v for k, v in places.to_record(p).items() if v not in (None, "")}, source="google")
+    rec.pop("schedule", None)  # 改用 Google 的 days（一週 7 天）
+    return None
+
+
+def _no_hours(rec: dict) -> bool:
+    return not rec.get("place_id") and not any((rec.get("schedule") or {}).values())
+
+
 def _auto_refresh(items: list[dict]) -> list[dict]:
-    """從 Google 抓的店家資料超過 MY_REFRESH_DAYS 天就重新抓一次（營業時間可能改了）。"""
+    """從 Google 抓的店家資料超過 MY_REFRESH_DAYS 天就重新抓一次（營業時間可能改了）。
+    以前沒有金鑰時加入、營業時間也沒填的店，有金鑰後也會自動補上資料（自己填過營業時間的不動，可按「從 Google 更新」）。"""
     if not places.api_key():
         return items
     changed = False
     limit = (now_tw() - timedelta(days=MY_REFRESH_DAYS)).isoformat(timespec="minutes")
     for rec in items:
-        if rec.get("place_id") and rec.get("fetched", "") < limit:
+        if rec.get("edited"):  # 使用者自己修改過：不讓 Google 的資料蓋掉（可在修改視窗按「從 Google 重新抓取」）
+            continue
+        if _no_hours(rec) and rec.get("map_url") and rec.get("fetched", "") < limit:
+            _upgrade(rec)
+            rec["fetched"] = now_tw().isoformat(timespec="minutes")  # 失敗也等下一輪，避免每次開頁都重試
+            changed = True
+        elif rec.get("place_id") and rec.get("fetched", "") < limit:
             p, err = places.refresh(rec["place_id"])
             rec["fetched"] = now_tw().isoformat(timespec="minutes")  # 失敗也等下一輪，避免每次開頁都重試
             if p and not err:
@@ -428,7 +453,7 @@ def restaurant_card(r: dict, st_: dict, extra_cls: str = "") -> str:
     phone = f'<div class="fphone">{icon("telephone") or "☎"} {esc(r["phone"])}</div>' if r.get("phone") else ""
     off = "" if st_["is_open"] else "is-off"
     week = f'<div class="fweek">{week_lines(r)}</div>' if has_hours(r) else ""
-    return (f'<div class="card {off} {extra_cls}"><div class="fhead">{img}<div>'
+    return (f'<div class="card fcard {off} {extra_cls}"><div class="fhead">{img}<div>'
             f'<div class="fname">{esc(r["name"])}</div><div class="farea">{icon("pin")} {area}</div></div></div>'
             f'<div>{badge(st_["label"], STATUS_STYLE[st_["key"]], live=st_["is_open"])}</div>'
             f'<div class="ftoday">{t("今日", "Today")}　{esc(st_["today"])}</div>'
@@ -447,6 +472,114 @@ def _extra_html(r: dict) -> str:
     if r.get("website"):
         parts.append(f'<a href="{esc(r["website"])}" target="_blank" rel="noopener">{icon("web") or "🌐"}{t("網站", "Website")}</a>')
     return f'<div class="fextra">{"".join(parts)}</div>' if parts else ""
+
+
+# 每張卡片是一個 Streamlit 元件，排成 CSS grid（.st-key-fgrid_*）；我的餐廳的卡片包在 .st-key-myc_* 裡，右上角放 ⋮ 選單。
+# 選單按鈕的外層：新版 Streamlit 是 stLayoutWrapper / stElementContainer，舊版直接是 stPopover
+_MENU = (':is([data-testid="stLayoutWrapper"],[data-testid="stElementContainer"]):has(> [data-testid="stPopover"])')
+GRID_CSS = (
+    '[class*="st-key-fgrid_"]{display:grid!important;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));'
+    'gap:14px!important;margin-top:6px;align-items:stretch}'
+    '[class*="st-key-fgrid_"]>*{width:auto!important;min-width:0}'
+    # 讓卡片撐滿整格，同一列的卡片一樣高
+    '[class*="st-key-fgrid_"] :is([data-testid="stElementContainer"],[data-testid="stMarkdown"],'
+    '[data-testid="stMarkdownContainer"],[data-testid="stLayoutWrapper"]){height:100%}'
+    '[class*="st-key-fgrid_"] [data-testid="stMarkdownContainer"]>div{height:100%}'
+    '.card.fcard{margin:0;height:100%;box-sizing:border-box;display:flex;flex-direction:column;gap:6px}'
+    '[class*="st-key-myc_"]{position:relative;gap:0!important;height:100%}'
+    '[class*="st-key-myc_"] .fhead{padding-right:34px}'
+    f'[class*="st-key-myc_"]>{_MENU},[class*="st-key-myc_"]>[data-testid="stPopover"]'
+    '{position:absolute!important;top:10px;right:10px;z-index:5;width:auto!important;height:auto!important}'
+    '[class*="st-key-myc_"] [data-testid="stPopover"] button{min-height:0;height:30px;width:34px;padding:0;border-radius:10px;'
+    'border:none;background:transparent;line-height:1}'
+    '[class*="st-key-myc_"] [data-testid="stPopover"] button:hover{background:var(--acc-soft);transform:none;box-shadow:none}'
+    '[class*="st-key-myc_"] [data-testid="stPopover"] button [data-testid="stIconMaterial"]{font-size:1.3rem}'
+    # 隱藏選單按鈕右邊的展開箭頭，只留 ⋮
+    '[class*="st-key-myc_"] [data-testid="stPopover"] button>div>:is(svg,[data-testid="stIconMaterial"]):last-child,'
+    '[class*="st-key-myc_"] [data-testid="stPopover"] button>:is(svg,[data-testid="stIconMaterial"]):last-child{display:none}'
+)
+
+
+def _card_grid(items: list[dict], stats: dict, focus: str | None, tab_no: int) -> None:
+    """一個分頁的卡片。我的餐廳（custom）右上角有 ⋮：修改 / 刪除。tab_no：同一間店會出現在多個分頁，元件 key 要分開。"""
+    with st.container(key=f"fgrid_{tab_no}"):
+        for r in items:
+            card_html = restaurant_card(r, stats[r["id"]], "food-focus" if r["id"] == focus else "")
+            if not r.get("custom"):
+                html(card_html)
+                continue
+            with st.container(key=f"myc_{tab_no}_{r['my_id']}"):
+                with st.popover(MENU_LABEL, help=t("修改或刪除這間餐廳", "Edit or delete this place")):
+                    _my_menu(r, f"{tab_no}_")
+                html(card_html)
+
+
+def _my_menu(r: dict, kp: str) -> None:
+    # 不能在選單裡直接開視窗（選單一關，視窗也跟著消失）：先記下要改哪一間，由 _open_my_edit 打開
+    st.button(label("edit", t("修改", "Edit")), key=f"myf_edit_{kp}{r['my_id']}", width="stretch",
+              on_click=st.session_state.__setitem__, args=("food_editing", r["my_id"]))
+    st.button(label("trash", t("刪除", "Delete")), key=f"myf_del_{kp}{r['my_id']}", width="stretch",
+              on_click=_delete_mine, args=(r["my_id"],))
+
+
+def _open_my_edit() -> None:
+    """⋮ 選單按了「修改」：打開修改視窗（只開這一次；儲存後整頁重畫就會關掉）。"""
+    my_id = st.session_state.pop("food_editing", None)
+    rec = next((x for x in load_mine() if x["id"] == my_id), None) if my_id else None
+    if rec:
+        st.dialog(t("修改我的餐廳", "Edit my place"))(_my_edit_dialog)(rec)
+
+
+def _norm_hours(text: str) -> str:
+    """「11:00-14:00 , 17:00-21:00」→「11:00-14:00,17:00-21:00」（和 Google 資料的格式一樣）。"""
+    return re.sub(r"\s*[,，、]\s*", ",", text.strip())
+
+
+def _my_edit_dialog(rec: dict) -> None:
+    my_id, google = rec["id"], bool(rec.get("days"))
+    with st.form(f"myf_form_{my_id}", border=False):
+        name = st.text_input(t("店名", "Name"), rec.get("name", ""), key=f"myf_name_{my_id}")
+        phone = st.text_input(t("電話", "Phone"), rec.get("phone", ""), key=f"myf_phone_{my_id}")
+        st.caption(t("營業時間：例如 11:00-14:00, 17:00-21:00；公休就留空", "Hours: e.g. 11:00-14:00, 17:00-21:00; leave empty if closed"))
+        if google:  # Google 的資料：一週 7 天各一格
+            cols = st.columns(4) + st.columns(4)
+            hours = [cols[d].text_input(weekday(d), (rec["days"][d] or "").replace(",", ", "), key=f"myf_d{d}_{my_id}")
+                     for d in range(7)]
+        else:
+            s = rec.get("schedule") or {}
+            c1, c2, c3 = st.columns(3)
+            hours = [c1.text_input(t("平日", "Weekdays"), s.get("weekday", ""), key=f"myf_wk_{my_id}"),
+                     c2.text_input(t("週六", "Saturday"), s.get("saturday", ""), key=f"myf_sa_{my_id}"),
+                     c3.text_input(t("週日", "Sunday"), s.get("sunday", ""), key=f"myf_su_{my_id}")]
+        saved = st.form_submit_button(label("save", t("儲存修改", "Save changes")), type="primary", width="stretch")
+    if saved:
+        bad = [h for h in hours if not _hours_ok(h)]
+        if not name.strip():
+            st.error(t("店名不能空白", "Name can't be empty"))
+        elif bad:
+            st.error(t(f"看不懂營業時間「{bad[0]}」，請寫成 11:00-14:00, 17:00-21:00 這樣的格式",
+                       f"Couldn't read the hours “{bad[0]}”. Use a format like 11:00-14:00, 17:00-21:00"))
+        else:
+            items = load_mine()
+            cur = next((x for x in items if x["id"] == my_id), None)
+            if cur:
+                cur.update(name=name.strip(), phone=phone.strip(), edited=True)
+                hours = [_norm_hours(h) for h in hours]
+                if google:
+                    cur["days"] = hours
+                else:
+                    cur["schedule"] = dict(zip(("weekday", "saturday", "sunday"), hours))
+                save_mine(items)
+                st.session_state.food_flash = t(f"已更新「{cur['name']}」", f"Updated “{cur['name']}”")
+                st.session_state.pop("food_spin", None)
+            st.rerun()
+    if rec.get("map_url") and places.api_key():
+        st.caption(t("自己修改過的資料不會再被 Google 自動更新蓋掉；想改回 Google 上的資料，按下面的按鈕。",
+                     "Your edits won't be overwritten by automatic Google updates. To restore Google's data, use the button below."))
+        if st.button(label("refresh", t("從 Google 重新抓取", "Reload from Google")), key=f"myf_reload_{my_id}", width="stretch"):
+            with st.spinner(t("正在查詢店家資料…", "Looking up the place…")):
+                _refresh_mine(my_id)
+            st.rerun()
 
 
 # ---------- 新增 / 管理我的餐廳 ----------
@@ -502,7 +635,17 @@ def _delete_mine(my_id: str) -> None:
 def _refresh_mine(my_id: str) -> None:
     items = load_mine()
     rec = next((x for x in items if x["id"] == my_id), None)
-    if not rec or not rec.get("place_id"):
+    if not rec:
+        return
+    rec.pop("edited", None)  # 從 Google 重新抓：之後恢復自動更新
+    if not rec.get("place_id"):  # 手動加入的店：用當初的連結向 Google 查詢，補上資料
+        err = _upgrade(rec)
+        if err:
+            st.session_state.food_err = err
+            return
+        rec["fetched"] = now_tw().isoformat(timespec="minutes")
+        save_mine(items)
+        st.session_state.food_flash = t(f"已從 Google 更新「{rec['name']}」", f"Updated “{rec['name']}” from Google")
         return
     p, err = places.refresh(rec["place_id"])
     if err:
@@ -561,7 +704,7 @@ def _my_places_dialog(mine: list[dict]) -> None:
         c1, c2, c3 = st.columns([5, 1.2, 1.2], vertical_alignment="center")
         c1.markdown(f'<div class="my-row">{esc(r["name"])}<small>{esc(r.get("address") or "")}</small></div>',
                     unsafe_allow_html=True)
-        if r.get("place_id") and has_key:
+        if (r.get("place_id") or r.get("map_url")) and has_key:  # 手動加入的店也能按：從 Google 補上資料
             c2.button(label("refresh", t("更新", "Refresh")), key=f"mf_ref_{r['my_id']}", on_click=_refresh_mine,
                       args=(r["my_id"],), width="stretch")
         c3.button(label("trash", t("刪除", "Delete")), key=f"del_myfood_{r['my_id']}", on_click=_delete_mine,
@@ -570,54 +713,6 @@ def _my_places_dialog(mine: list[dict]) -> None:
 
 def _open_dialog(mine: list[dict]) -> None:
     st.dialog(t("新增我的校外餐廳", "Add my own off-campus places"), width="large")(_my_places_dialog)(mine)
-
-
-def _fab_tip_css() -> str:
-    """浮動按鈕上方的小對話框「新增校外餐廳」：讓人知道這顆按鈕是加校外的店。
-    用 ::before / ::after 畫在按鈕的外框上，跟著按鈕一起出現 / 隱藏（有彈出視窗、手機側邊欄展開時都會藏起來）；
-    pointer-events:none，不會擋到點擊。手機上字更小、離按鈕更近。"""
-    k = ".st-key-food_add_fab"
-    text = json.dumps(t("新增校外餐廳", "Add off-campus places"), ensure_ascii=False)  # 當成 CSS 字串，引號會正確跳脫
-    return (f"{k}::before{{content:{text};position:absolute;right:0;bottom:calc(100% + 9px);white-space:nowrap;"
-            "background:linear-gradient(135deg,#6C63FF,#8B7DFF);color:#fff;font-size:.78rem;font-weight:600;line-height:1.2;"
-            "padding:5px 10px;border-radius:10px;box-shadow:0 4px 12px rgba(108,99,255,.35);pointer-events:none;"
-            "animation:fabTipIn .35s ease both}"
-            f"{k}::after{{content:'';position:absolute;right:20px;bottom:calc(100% + 4px);width:10px;height:10px;"
-            "background:#7C72FF;transform:rotate(45deg);border-radius:2px;pointer-events:none;animation:fabTipIn .35s ease both}"
-            "@keyframes fabTipIn{from{opacity:0;translate:0 4px}to{opacity:1;translate:0 0}}"
-            "@media (prefers-reduced-motion:reduce){" f"{k}::before,{k}::after{{animation:none}}}}"
-            "@media (max-width:640px){"
-            f"{k}::before{{font-size:.68rem;padding:3px 7px;border-radius:8px;bottom:calc(100% + 6px)}}"
-            f"{k}::after{{width:7px;height:7px;right:17px;bottom:calc(100% + 3px)}}}}"
-            # 電腦（有滑鼠的裝置）：滑鼠移到按鈕上再離開後淡出（body 的 food-tip-off 由 _fab_tip_js 加上）。
-            # 手機、平板沒有 hover，不套用這條規則，提示一直顯示。
-            "@keyframes fabTipOut{from{opacity:1}to{opacity:0;translate:0 4px}}"
-            "@media (hover:hover) and (pointer:fine){"
-            f"body.food-tip-off {k}::before,body.food-tip-off {k}::after{{animation:fabTipOut .25s ease forwards}}}}"
-            "@media (hover:hover) and (pointer:fine) and (prefers-reduced-motion:reduce){"
-            f"body.food-tip-off {k}::before,body.food-tip-off {k}::after{{animation:none;opacity:0}}}}")
-
-
-# 裝到外層頁面執行：滑鼠移到「新增餐廳」按鈕上、再移開時，在 body 加上 food-tip-off（CSS 讓提示淡出）。
-# 用事件委派掛在 document 上（只掛一次），Streamlit 重畫按鈕也不會失效。
-# 每次進到餐廳頁（這個 iframe 重新掛上）先拿掉 food-tip-off，所以每次打開頁面提示都會再出現。
-_FAB_TIP_JS = r"""(function(){
-var d=document,K='.st-key-food_add_fab';d.body.classList.remove('food-tip-off');
-if(window.__foodTip){return;}window.__foodTip=true;
-d.addEventListener('mouseout',function(e){
-  var f=e.target&&e.target.closest?e.target.closest(K):null;if(!f){return;}
-  if(e.relatedTarget&&f.contains(e.relatedTarget)){return;}  /* 還在按鈕範圍內移動，不算離開 */
-  d.body.classList.add('food-tip-off');
-});
-})();"""
-
-
-def _fab_tip_js() -> None:
-    st.iframe(
-        "<script>/* nthu_assistant_sfoodtip：core/ui.py 依這個字串把 iframe 藏起來，不佔版面 */"
-        "(function(){const doc=window.parent.document;const s=doc.createElement('script');"
-        f"s.textContent={json.dumps(_FAB_TIP_JS)};doc.head.appendChild(s);s.remove();}})();</script>",
-        height=1)
 
 
 def _add_fab(mine: list[dict]) -> None:
@@ -698,13 +793,16 @@ def _roulette(rests: list[dict], stats: dict[str, dict], buildings: list[str]) -
 def render() -> None:
     # _CSS 用 % 格式化過，fab_css 的內容（含 50% 等）另外接上去
     # level=1：往上抬一格，避開 Streamlit Cloud 右下角的「Manage app」/ 託管標誌
-    html(_CSS.replace("</style>", fab_css("food_add_fab", "add", level=1) + _fab_tip_css() + "</style>"))
-    _fab_tip_js()  # 放在頁面最前面：位置固定，重畫時這個 iframe 不會被重新掛上（否則提示會一直重新出現）
+    html(_CSS.replace("</style>", GRID_CSS + fab_css("food_add_fab", "add", level=1)
+                      + fab_tip_css("food_add_fab", t("新增校外餐廳", "Add off-campus places")) + "</style>"))
+    fab_tip_js("food_add_fab")  # 放在頁面最前面：位置固定，重畫時不會被重新掛上（否則提示會一直重新出現）
     hero(t("校園餐廳", "Restaurants"), t("營業時間一覽　·　選擇困難就交給轉盤", "Opening hours　·　Can't decide? Spin the wheel"), "food")
     if "food_flash" in st.session_state:
         st.toast(st.session_state.pop("food_flash"), icon=":material/check_box:")
     if "food_flash_del" in st.session_state:
         st.toast(st.session_state.pop("food_flash_del"), icon=":material/delete:")
+    if "food_err" in st.session_state:  # 從 Google 更新失敗（例如「API 達到上限」）
+        st.toast(st.session_state.pop("food_err"), icon=":material/error:")
     data = load_data()
     mine = my_restaurants(_auto_refresh(load_mine()))
     rests = all_restaurants(data) + mine
@@ -722,6 +820,7 @@ def render() -> None:
         st.session_state.food_q = ""  # 清掉搜尋字，避免那間店被篩掉
 
     _add_fab(mine)
+    _open_my_edit()
     if rests:
         _roulette(rests, stats, buildings)
 
@@ -750,16 +849,14 @@ def render() -> None:
 
         order = {"open": 0, "closing": 1, "later": 2, "done": 3, "closed": 4, "unknown": 5}
         tabs = st.tabs([t("全部", "All")] + [place_name(b) for b in buildings])
-        for tab, bname in zip(tabs, [None] + buildings):
+        for tab_no, (tab, bname) in enumerate(zip(tabs, [None] + buildings)):
             with tab:
                 items = [r for r in rests if (bname is None or r["building"] == bname) and match(r)]
                 items.sort(key=lambda r: order[stats[r["id"]]["key"]])
                 if not items:
                     st.info(t("沒有符合條件的店家。", "No matching places."))
                     continue
-                html('<div class="food-grid">' + "".join(
-                    restaurant_card(r, stats[r["id"]], "food-focus" if bname is None and r["id"] == focus else "")
-                    for r in items) + "</div>")
+                _card_grid(items, stats, focus if bname is None else None, tab_no)
         if focus:
             scroll_to(".food-focus")
 

@@ -293,22 +293,24 @@ def static_page(url: str, height: int) -> None:
     st.iframe(f"<script>{js}</script>", height=height)
 
 
-def fab_css(key: str, ico: str, level: int = 0) -> str:
+def fab_css(key: str, ico: str, level: int = 0, size: int = 52) -> str:
     """右下角浮動圓形按鈕（st.button(key=key)）的 CSS。level 0 在最下面，1 疊在它上方，以此類推。
 
+    size：電腦版按鈕直徑（px），icon 跟著等比例放大；手機上一律縮成 42px。
     按鈕文字藏起來只留 icon（螢幕報讀器仍讀得到）；有彈出視窗或 ⋮ 選單時隱藏；
     手機上縮小、側邊欄展開時也隱藏，避免擋住內容。
     """
     k = f".st-key-{key}"
+    ico_px = round(size * 24 / 52)
     css = (f"{k}{{position:fixed!important;right:22px;bottom:calc({22 + level * 64}px + env(safe-area-inset-bottom));"
            f"z-index:999;width:auto!important}}"
-           f"{k} button{{width:52px;height:52px;min-height:0;padding:0;border-radius:50%;border:none;"
+           f"{k} button{{width:{size}px;height:{size}px;min-height:0;padding:0;border-radius:50%;border:none;"
            "background:linear-gradient(135deg,#6C63FF,#8B7DFF);color:#fff;box-shadow:0 8px 22px rgba(108,99,255,.38);"
            "transition:transform .2s ease,box-shadow .2s ease}"
            f"{k} button:hover{{transform:translateY(-2px);box-shadow:0 12px 26px rgba(108,99,255,.48);color:#fff}}"
            f"{k} button:active{{transform:scale(.94)}}")
     if icons.has(ico):
-        css += (f"{k} button p{{font-size:0;line-height:0}}" + icons.before_css(f"{k} button p", ico, size="24px")
+        css += (f"{k} button p{{font-size:0;line-height:0}}" + icons.before_css(f"{k} button p", ico, size=f"{ico_px}px")
                 + f"{k} button p::before{{margin-right:0}}")
     css += (f"body:has([role='dialog']) {k},body:has([data-testid='stPopoverBody']) {k}{{display:none}}"
             f"@media (max-width:640px){{{k}{{right:14px;bottom:calc({14 + level * 52}px + env(safe-area-inset-bottom))}}"
@@ -316,6 +318,58 @@ def fab_css(key: str, ico: str, level: int = 0) -> str:
             f"{k} button p::before{{width:19px!important;height:19px!important}}"
             f"body:has([data-testid='stSidebar'][aria-expanded='true']) {k}{{display:none}}}}")
     return css
+
+
+def fab_tip_css(key: str, text: str, size: int = 52) -> str:
+    """浮動按鈕（fab_css）上方的小提示框，例如「新增校外餐廳」。size 要和 fab_css 的 size 一樣（箭頭才會對準按鈕中間）。
+
+    - 用 ::before（提示框）/ ::after（小箭頭）畫在按鈕外框上，跟著按鈕一起出現 / 隱藏；pointer-events:none，不擋點擊。
+    - 電腦（有滑鼠的裝置）：每次打開頁面都顯示，滑鼠移到按鈕上再離開後淡出（需要同一頁也呼叫 fab_tip_js）。
+    - 手機、平板（沒有 hover）：一直顯示；字更小、離按鈕更近。
+    """
+    k, off = f".st-key-{key}", f"body.tip-off-{key}"
+    text = _json.dumps(text, ensure_ascii=False)  # 當成 CSS 字串，引號會正確跳脫
+    pair = f"{k}::before,{k}::after"
+    return (f"{k}::before{{content:{text};position:absolute;right:0;bottom:calc(100% + 9px);white-space:nowrap;"
+            "background:linear-gradient(135deg,#6C63FF,#8B7DFF);color:#fff;font-size:.78rem;font-weight:600;line-height:1.2;"
+            "padding:5px 10px;border-radius:10px;box-shadow:0 4px 12px rgba(108,99,255,.35);pointer-events:none;"
+            "animation:fabTipIn .35s ease both}"
+            f"{k}::after{{content:'';position:absolute;right:{size // 2 - 5}px;bottom:calc(100% + 4px);width:10px;height:10px;"
+            "background:#7C72FF;transform:rotate(45deg);border-radius:2px;pointer-events:none;animation:fabTipIn .35s ease both}"
+            "@keyframes fabTipIn{from{opacity:0;translate:0 4px}to{opacity:1;translate:0 0}}"
+            "@keyframes fabTipOut{from{opacity:1}to{opacity:0;translate:0 4px}}"
+            f"@media (prefers-reduced-motion:reduce){{{pair}{{animation:none}}}}"
+            "@media (max-width:640px){"
+            f"{k}::before{{font-size:.68rem;padding:3px 7px;border-radius:8px;bottom:calc(100% + 6px)}}"
+            f"{k}::after{{width:7px;height:7px;right:17px;bottom:calc(100% + 3px)}}}}"
+            "@media (hover:hover) and (pointer:fine){"
+            f"{off} {k}::before,{off} {k}::after{{animation:fabTipOut .25s ease forwards}}}}"
+            "@media (hover:hover) and (pointer:fine) and (prefers-reduced-motion:reduce){"
+            f"{off} {k}::before,{off} {k}::after{{animation:none;opacity:0}}}}")
+
+
+# 裝到外層頁面執行：滑鼠移到浮動按鈕上、再移開時，在 body 加上 tip-off-<key>（fab_tip_css 讓提示淡出）。
+# 用事件委派掛在 document 上（每個按鈕只掛一次），Streamlit 重畫按鈕也不會失效。
+# 每次進到該頁（iframe 重新掛上）先拿掉 tip-off-<key>，所以每次打開頁面提示都會再出現。
+_FAB_TIP_JS = r"""(function(){
+var d=document,key=%(key)s,K='.st-key-'+key,off='tip-off-'+key;d.body.classList.remove(off);
+window.__fabTips=window.__fabTips||{};if(window.__fabTips[key]){return;}window.__fabTips[key]=true;
+d.addEventListener('mouseout',function(e){
+  var f=e.target&&e.target.closest?e.target.closest(K):null;if(!f){return;}
+  if(e.relatedTarget&&f.contains(e.relatedTarget)){return;}  /* 還在按鈕範圍內移動，不算離開 */
+  d.body.classList.add(off);
+});
+})();"""
+
+
+def fab_tip_js(key: str) -> None:
+    """配合 fab_tip_css：電腦版滑過按鈕再離開後收起提示。請放在 render() 一開頭（位置固定，重畫時才不會被重新掛上）。"""
+    code = _FAB_TIP_JS % {"key": _json.dumps(key)}
+    st.iframe(
+        f"<script>/* nthu_assistant_sfabtip_{key}：上面的 CSS 依 nthu_assistant_s 把 iframe 藏起來，不佔版面 */"
+        "(function(){const doc=window.parent.document;const s=doc.createElement('script');"
+        f"s.textContent={_json.dumps(code)};doc.head.appendChild(s);s.remove();}})();</script>",
+        height=1)
 
 
 def hero(title: str, subtitle: str = "", icon: str = "") -> None:
